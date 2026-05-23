@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .schema import SubtaskSegment
 
@@ -35,7 +35,7 @@ def _segments_path(episode_id: str, annotator_id: UUID) -> Path:
 
 
 class SegmentsRequest(BaseModel):
-    episode_id: str
+    episode_id: str = Field(min_length=1, pattern=r"^[A-Za-z0-9_-]+$")
     annotator_id: UUID
     segments: list[SubtaskSegment]
 
@@ -57,7 +57,7 @@ def post_segments(req: SegmentsRequest) -> SegmentsResponse:
 
 @router.get("/segments", response_model=list[SubtaskSegment])
 def get_segments(
-    episode_id: str = Query(...),
+    episode_id: str = Query(..., min_length=1, pattern=r"^[A-Za-z0-9_-]+$"),
     annotator_id: UUID = Query(...),
 ) -> list[SubtaskSegment]:
     path = _segments_path(episode_id, annotator_id)

@@ -134,6 +134,17 @@ class TestPostSegments:
         assert len(lines) == 1
         assert json.loads(lines[0])["skill_id"] == "place"
 
+    def test_rejects_path_traversal_in_episode_id(self, client):
+        ann = str(uuid4())
+        body = {
+            "episode_id": "../../etc/pwn",
+            "annotator_id": ann,
+            "segments": [{"annotator_id": ann, "episode_index": 0,
+                          "start_frame": 0, "end_frame": 10, "skill_id": "reach"}],
+        }
+        r = client.post("/api/embodied/segments", json=body)
+        assert r.status_code == 422
+
 
 class TestGetSegments:
     def test_empty_when_no_file(self, client):
@@ -157,3 +168,8 @@ class TestGetSegments:
         assert len(got) == 1
         assert got[0]["skill_id"] == "reach"
         assert got[0]["success"] is True
+
+    def test_rejects_path_traversal_in_get(self, client):
+        ann = str(uuid4())
+        r = client.get(f"/api/embodied/segments?episode_id=../../etc/pwn&annotator_id={ann}")
+        assert r.status_code == 422
