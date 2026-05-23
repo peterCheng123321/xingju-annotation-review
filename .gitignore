@@ -57,6 +57,7 @@ logs/
 
 # 视频文件
 *.mp4
+!assets/embodied/demo_episode.mp4
 *.avi
 *.mov
 *.wmv
