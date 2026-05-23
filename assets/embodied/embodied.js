@@ -80,7 +80,7 @@ scrubBar.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); }
     else if (e.key === ',') { e.preventDefault(); stepFrame(e.shiftKey ? -10 : -1); }
     else if (e.key === '.') { e.preventDefault(); stepFrame(e.shiftKey ? 10 : 1); }
