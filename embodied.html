@@ -80,7 +80,25 @@
             </div>
         </section>
         <section id="timeline-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
-            <div class="text-zinc-500 text-sm">[Task 9: timeline strip goes here]</div>
+            <div class="space-y-2">
+                <!-- Segment lanes row (SVG, populated by T10) -->
+                <div class="relative">
+                    <svg id="timeline-lanes" class="w-full block" height="56" style="overflow:visible"></svg>
+                    <div id="timeline-playhead" class="absolute top-0 bottom-0 w-px bg-light pointer-events-none" style="left:0%"></div>
+                </div>
+                <!-- Thumbnail strip -->
+                <div id="thumb-strip" class="w-full h-9 bg-zinc-800 rounded overflow-hidden"
+                     style="background-image: url('assets/embodied/sprite.png');
+                            background-repeat: no-repeat;
+                            background-size: 100% 100%;"></div>
+                <!-- Gripper plot row -->
+                <div class="relative">
+                    <svg id="gripper-plot" class="w-full block" height="32" style="overflow:visible"></svg>
+                    <div id="gripper-error" class="hidden absolute inset-0 flex items-center justify-center text-zinc-600 text-xs">
+                        Gripper proprio unavailable
+                    </div>
+                </div>
+            </div>
         </section>
         <section id="segments-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
             <div class="text-zinc-500 text-sm">[Task 11: segment list goes here]</div>

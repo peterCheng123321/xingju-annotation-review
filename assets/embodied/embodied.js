@@ -141,3 +141,128 @@ document.addEventListener('keydown', (e) => {
 
 renderPalette();
 console.log('embodied.js: palette ready');
+
+// ----------------------------------------------------------------------------
+// Timeline strip — segment lanes (SVG), thumb strip (CSS sprite), gripper (SVG)
+// ----------------------------------------------------------------------------
+
+const lanesSvg = document.getElementById('timeline-lanes');
+const playheadEl = document.getElementById('timeline-playhead');
+const gripperSvg = document.getElementById('gripper-plot');
+const gripperError = document.getElementById('gripper-error');
+
+state.segments = [];   // populated in T10
+state.selectedId = null;
+
+function totalFrames() { return frameOf(video.duration || 0); }
+function frameToPct(f) {
+    const total = totalFrames();
+    return total > 0 ? (f / total) * 100 : 0;
+}
+
+function renderLanes() {
+    lanesSvg.innerHTML = '';
+    const totalF = totalFrames();
+    if (!totalF) return;
+    // Greedy lane assignment: first lane where this segment doesn't overlap.
+    const lanes = [];
+    state.segments.forEach(seg => {
+        let laneIdx = lanes.findIndex(L =>
+            L.every(s => s.end_frame <= seg.start_frame || s.start_frame >= seg.end_frame)
+        );
+        if (laneIdx === -1) { lanes.push([]); laneIdx = lanes.length - 1; }
+        lanes[laneIdx].push(seg);
+        seg._lane = laneIdx;
+    });
+    const laneCount = Math.max(1, lanes.length);
+    const laneHeight = 24;
+    lanesSvg.setAttribute('height', laneCount * laneHeight + 8);
+    state.segments.forEach(seg => {
+        const skill = SKILLS.find(s => s.id === seg.skill_id) || SKILLS[SKILLS.length - 1];
+        const x = frameToPct(seg.start_frame);
+        const w = frameToPct(seg.end_frame - seg.start_frame);
+        const y = seg._lane * laneHeight + 4;
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', x + '%');
+        rect.setAttribute('y', y);
+        rect.setAttribute('width', w + '%');
+        rect.setAttribute('height', laneHeight - 4);
+        rect.setAttribute('rx', 4);
+        rect.setAttribute('fill', skill.color);
+        rect.setAttribute('fill-opacity', '0.85');
+        rect.classList.add('timeline-segment');
+        if (seg.id === state.selectedId) rect.classList.add('selected');
+        rect.addEventListener('click', (e) => {
+            e.stopPropagation();
+            state.selectedId = seg.id;
+            video.currentTime = timeOfFrame(seg.start_frame);
+            renderLanes();
+        });
+        lanesSvg.appendChild(rect);
+        // Label text inside the rect if wide enough
+        if (w > 6) {
+            const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', (x + 0.3) + '%');
+            text.setAttribute('y', y + 14);
+            text.setAttribute('fill', 'white');
+            text.setAttribute('font-size', '10');
+            text.setAttribute('font-family', 'IBM Plex Mono, monospace');
+            text.textContent = seg.skill_id;
+            lanesSvg.appendChild(text);
+        }
+    });
+}
+
+// Click anywhere on the empty lane SVG seeks the video.
+lanesSvg.addEventListener('click', (e) => {
+    if (e.target.tagName === 'rect' || e.target.tagName === 'text') return;
+    const rect = lanesSvg.getBoundingClientRect();
+    const pct = (e.clientX - rect.left) / rect.width;
+    if (isFinite(video.duration)) {
+        video.currentTime = Math.max(0, Math.min(video.duration, pct * video.duration));
+    }
+});
+
+async function loadGripper() {
+    try {
+        const r = await fetch('assets/embodied/demo_episode.gripper.json');
+        if (!r.ok) throw new Error('fetch failed');
+        const arr = await r.json();
+        renderGripper(arr);
+    } catch (e) {
+        gripperError.classList.remove('hidden');
+    }
+}
+
+function renderGripper(arr) {
+    if (!arr.length) { gripperError.classList.remove('hidden'); return; }
+    const min = Math.min(...arr);
+    const max = Math.max(...arr);
+    const range = (max - min) || 1;
+    gripperSvg.innerHTML = '';
+    const W = 1000, H = 32;
+    gripperSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    gripperSvg.setAttribute('preserveAspectRatio', 'none');
+    let d = '';
+    arr.forEach((v, i) => {
+        const x = (i / (arr.length - 1 || 1)) * W;
+        const y = H - ((v - min) / range) * (H - 2) - 1;
+        d += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1) + ' ';
+    });
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', '#0ea5e9');
+    path.setAttribute('stroke-width', '1.5');
+    gripperSvg.appendChild(path);
+}
+
+function updatePlayhead() {
+    const pct = frameToPct(frameOf(video.currentTime || 0));
+    playheadEl.style.left = pct + '%';
+}
+video.addEventListener('timeupdate', updatePlayhead);
+video.addEventListener('loadedmetadata', () => { renderLanes(); updatePlayhead(); });
+
+loadGripper();
+console.log('embodied.js: timeline ready');
