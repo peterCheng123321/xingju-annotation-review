@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from .db import close_pool, conn, open_pool
 from .events import router as events_router
+from .embodied.routes import router as embodied_router
 
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ app = FastAPI(
 )
 
 app.include_router(events_router)
+app.include_router(embodied_router)
 
 
 async def _db_health_detail() -> str | None:
