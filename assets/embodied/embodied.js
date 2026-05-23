@@ -520,3 +520,111 @@ saveBtn.addEventListener('click', saveAll);
 
 loadExisting();
 console.log('embodied.js: save/load ready');
+
+// ----------------------------------------------------------------------------
+// Hotkey overlay + remaining shortcuts: Q/E nav, [/] nudge, Backspace delete, Z undo
+// ----------------------------------------------------------------------------
+
+const helpBtn = document.getElementById('help-btn');
+const helpOverlay = document.getElementById('help-overlay');
+const helpClose = document.getElementById('help-close');
+
+helpBtn.addEventListener('click', () => helpOverlay.classList.remove('hidden'));
+helpClose.addEventListener('click', () => helpOverlay.classList.add('hidden'));
+helpOverlay.addEventListener('click', (e) => {
+    if (e.target === helpOverlay) helpOverlay.classList.add('hidden');
+});
+
+// Undo stack: each entry is a snapshot of state.segments (deep clone)
+state.undoStack = [];
+
+function pushUndoSnapshot() {
+    state.undoStack.push(JSON.parse(JSON.stringify(state.segments)));
+    if (state.undoStack.length > 50) state.undoStack.shift();
+}
+
+// Wrap commitSegment to push an undo snapshot BEFORE adding
+const _origCommit = commitSegment;
+commitSegment = function (start, end, skillId) {
+    pushUndoSnapshot();
+    _origCommit(start, end, skillId);
+};
+
+function selectedSegment() {
+    return state.segments.find(s => s.id === state.selectedId);
+}
+
+function nudgeEdge(side, delta) {
+    const seg = selectedSegment();
+    if (!seg) return;
+    pushUndoSnapshot();
+    if (side === 'left') {
+        seg.start_frame = Math.max(0, seg.start_frame + delta);
+    } else {
+        seg.end_frame = Math.max(seg.start_frame + 1, seg.end_frame + delta);
+    }
+    renderLanes();
+    renderSegmentList();
+}
+
+function jumpSegment(dir) {
+    const sorted = state.segments.slice().sort((a, b) => a.start_frame - b.start_frame);
+    if (!sorted.length) return;
+    const cur = frameOf(video.currentTime || 0);
+    let target;
+    if (dir > 0) {
+        target = sorted.find(s => s.start_frame > cur) || sorted[0];
+    } else {
+        target = sorted.slice().reverse().find(s => s.start_frame < cur) || sorted[sorted.length - 1];
+    }
+    state.selectedId = target.id;
+    video.currentTime = timeOfFrame(target.start_frame);
+    renderLanes();
+    renderSegmentList();
+}
+
+function deleteSelected() {
+    const seg = selectedSegment();
+    if (!seg) return;
+    pushUndoSnapshot();
+    state.segments = state.segments.filter(s => s.id !== seg.id);
+    state.selectedId = null;
+    renderLanes();
+    renderSegmentList();
+}
+
+function undo() {
+    if (!state.undoStack.length) {
+        showToast('Nothing to undo');
+        return;
+    }
+    state.segments = state.undoStack.pop();
+    state.selectedId = null;
+    renderLanes();
+    renderSegmentList();
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    // ? toggles overlay. Note: Shift+/ produces "?" on US keyboards.
+    if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        helpOverlay.classList.toggle('hidden');
+    } else if (e.key === 'Escape') {
+        helpOverlay.classList.add('hidden');
+    } else if (e.key === 'q' || e.key === 'Q') {
+        e.preventDefault(); jumpSegment(-1);
+    } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault(); jumpSegment(1);
+    } else if (e.key === '[') {
+        e.preventDefault(); nudgeEdge('left', e.shiftKey ? -10 : -1);
+    } else if (e.key === ']') {
+        e.preventDefault(); nudgeEdge('right', e.shiftKey ? 10 : 1);
+    } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault(); deleteSelected();
+    } else if ((e.key === 'z' || e.key === 'Z') && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault(); undo();
+    }
+});
+
+console.log('embodied.js: all hotkeys ready');

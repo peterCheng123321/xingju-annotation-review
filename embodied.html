@@ -126,6 +126,28 @@
 
     <div id="toast-container" class="fixed top-4 right-4 space-y-2 z-50"></div>
 
+    <div id="help-overlay" class="hidden fixed inset-0 bg-black/70 z-40 flex items-center justify-center">
+        <div class="bg-zinc-900 rounded-lg ring-1 ring-zinc-700 p-6 max-w-md w-full">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-medium">键盘快捷键</h2>
+                <button id="help-close" class="text-zinc-400 hover:text-light"><i class="fa fa-times"></i></button>
+            </div>
+            <table class="w-full text-sm">
+                <tbody>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Space</kbd></td><td class="text-zinc-400 pl-3">播放 / 暂停</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">S</kbd></td><td class="text-zinc-400 pl-3">开始 / 结束片段</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">, .</kbd></td><td class="text-zinc-400 pl-3">±1 帧</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⇧, ⇧.</kbd></td><td class="text-zinc-400 pl-3">±10 帧</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">1–5</kbd></td><td class="text-zinc-400 pl-3">激活技能标签</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Q E</kbd></td><td class="text-zinc-400 pl-3">跳转到上 / 下一个片段</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">[ ]</kbd></td><td class="text-zinc-400 pl-3">微调选中片段的边界 ±1 帧</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌫</kbd></td><td class="text-zinc-400 pl-3">删除选中片段</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Z</kbd></td><td class="text-zinc-400 pl-3">撤销上一步</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">?</kbd></td><td class="text-zinc-400 pl-3">显示此面板</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
     <script src="assets/embodied/embodied.js" type="module"></script>
 </body>
 </html>
