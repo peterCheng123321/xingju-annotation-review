@@ -87,3 +87,57 @@ document.addEventListener('keydown', (e) => {
 });
 
 console.log('embodied.js: video controls ready');
+
+// ----------------------------------------------------------------------------
+// Label palette (5 skills, fixed taxonomy)
+// ----------------------------------------------------------------------------
+
+const SKILLS = [
+    { id: 'reach', label: '接近 reach', color: '#7c3aed' },
+    { id: 'grasp', label: '抓取 grasp', color: '#10b981' },
+    { id: 'place', label: '放置 place', color: '#f59e0b' },
+    { id: 'lift',  label: '抬起 lift',  color: '#0ea5e9' },
+    { id: 'idle',  label: '空闲 idle', color: '#71717a' },
+];
+
+const state = {
+    activeSkillId: SKILLS[0].id,
+};
+
+const palette = document.getElementById('palette');
+
+function renderPalette() {
+    palette.innerHTML = '';
+    SKILLS.forEach((skill, idx) => {
+        const pill = document.createElement('button');
+        pill.className = 'skill-pill flex items-center gap-2 rounded-full px-3 py-1.5 text-sm bg-zinc-800 hover:bg-zinc-700';
+        pill.dataset.skillId = skill.id;
+        pill.setAttribute('role', 'radio');
+        pill.setAttribute('aria-checked', String(skill.id === state.activeSkillId));
+        if (skill.id === state.activeSkillId) pill.classList.add('active');
+        pill.innerHTML = `
+            <span class="font-mono text-xs text-zinc-500">${idx + 1}</span>
+            <span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${skill.color}"></span>
+            <span>${skill.label}</span>
+        `;
+        pill.addEventListener('click', () => setActiveSkill(skill.id));
+        palette.appendChild(pill);
+    });
+}
+
+function setActiveSkill(skillId) {
+    state.activeSkillId = skillId;
+    renderPalette();
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    const n = parseInt(e.key, 10);
+    if (n >= 1 && n <= SKILLS.length) {
+        e.preventDefault();
+        setActiveSkill(SKILLS[n - 1].id);
+    }
+});
+
+renderPalette();
+console.log('embodied.js: palette ready');
