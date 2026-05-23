@@ -44,7 +44,35 @@
 
     <main class="max-w-[1440px] mx-auto p-6 space-y-4">
         <section id="video-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
-            <div class="text-zinc-500 text-sm">[Task 7: video panel goes here]</div>
+            <div class="relative">
+                <video id="video" preload="auto"
+                       class="w-full rounded bg-black aspect-video object-contain"
+                       playsinline>
+                    <source src="assets/embodied/demo_episode.mp4" type="video/mp4">
+                </video>
+                <div id="video-error" class="hidden absolute inset-0 flex items-center justify-center
+                     bg-zinc-950 rounded text-zinc-500">
+                    <i class="fa fa-exclamation-triangle mr-2"></i> 视频加载失败
+                </div>
+            </div>
+            <div class="mt-3 flex items-center gap-3">
+                <button id="btn-play" class="text-light hover:text-accent" title="Space"><i class="fa fa-play"></i></button>
+                <button id="btn-back-10" class="text-zinc-400 hover:text-light font-mono text-sm" title="Shift+,">◀10</button>
+                <button id="btn-back-1" class="text-zinc-400 hover:text-light font-mono text-sm" title=",">◀1</button>
+                <button id="btn-fwd-1" class="text-zinc-400 hover:text-light font-mono text-sm" title=".">1▶</button>
+                <button id="btn-fwd-10" class="text-zinc-400 hover:text-light font-mono text-sm" title="Shift+.">10▶</button>
+                <div class="ml-4 font-mono text-sm">
+                    <span id="time-current">00:00.000</span> /
+                    <span id="time-total" class="text-zinc-500">--:--.---</span>
+                </div>
+                <div class="ml-4 font-mono text-xs text-zinc-500">
+                    f <span id="frame-current">0</span> / <span id="frame-total">?</span>
+                </div>
+            </div>
+            <div id="scrub-bar" class="mt-3 h-2 bg-zinc-800 rounded-full relative cursor-pointer">
+                <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full" style="width:0%"></div>
+                <div id="scrub-head" class="absolute top-1/2 w-3 h-3 bg-light rounded-full" style="left:0%; transform: translate(-50%, -50%)"></div>
+            </div>
         </section>
         <section id="palette-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-3">
             <div class="text-zinc-500 text-sm">[Task 8: label palette goes here]</div>
