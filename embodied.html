@@ -110,7 +110,12 @@
             </div>
         </section>
         <section id="segments-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
-            <div class="text-zinc-500 text-sm">[Task 11: segment list goes here]</div>
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-medium text-zinc-400">已标注片段 <span id="seg-count" class="font-mono text-zinc-500">(0)</span></h2>
+            </div>
+            <div id="segment-list" class="space-y-1">
+                <div class="text-zinc-600 text-sm">还没有片段。在视频上标记起点和终点。</div>
+            </div>
         </section>
         <div class="flex justify-end">
             <button id="save-btn" class="px-5 py-2 rounded bg-accent hover:bg-accent/90 text-white font-medium">

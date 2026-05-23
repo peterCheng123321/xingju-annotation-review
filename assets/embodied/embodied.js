@@ -376,3 +376,90 @@ window.addEventListener('mouseup', (e) => {
 });
 
 console.log('embodied.js: segment creation ready');
+
+// ----------------------------------------------------------------------------
+// Segment list panel — inline edit, success toggle, delete, click-to-seek
+// ----------------------------------------------------------------------------
+
+const segmentListEl = document.getElementById('segment-list');
+const segCount = document.getElementById('seg-count');
+
+function renderSegmentList() {
+    segCount.textContent = `(${state.segments.length})`;
+    if (state.segments.length === 0) {
+        segmentListEl.innerHTML = '<div class="text-zinc-600 text-sm">还没有片段。在视频上标记起点和终点。</div>';
+        return;
+    }
+    segmentListEl.innerHTML = '';
+    // Sort by start_frame for display; mutating state.segments order would mess with .id sequencing
+    const sorted = state.segments.slice().sort((a, b) => a.start_frame - b.start_frame);
+    sorted.forEach(seg => {
+        const skill = SKILLS.find(s => s.id === seg.skill_id) || SKILLS[SKILLS.length - 1];
+        const row = document.createElement('div');
+        const selRing = seg.id === state.selectedId ? 'bg-zinc-800 ring-1 ring-accent' : '';
+        row.className = `flex items-center gap-3 px-3 py-2 rounded hover:bg-zinc-800 cursor-pointer ${selRing}`;
+        const successIcon = seg.success === true ? '✓' : seg.success === false ? '✗' : '—';
+        const successColor = seg.success === true ? 'text-emerald-500' : seg.success === false ? 'text-red-500' : 'text-zinc-600';
+        row.innerHTML = `
+            <span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${skill.color}"></span>
+            <span class="text-sm w-20">${seg.skill_id}</span>
+            <span class="font-mono text-xs text-zinc-400">
+                <input type="number" data-field="start_frame" value="${seg.start_frame}" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
+                →
+                <input type="number" data-field="end_frame" value="${seg.end_frame}" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
+            </span>
+            <button data-action="toggle-success" class="text-sm ${successColor}" title="success / fail / unknown">
+                ${successIcon}
+            </button>
+            <button data-action="delete" class="ml-auto text-zinc-500 hover:text-red-400" title="Delete">
+                <i class="fa fa-times"></i>
+            </button>
+        `;
+        // Click row → seek + select (but not when clicking on input or button)
+        row.addEventListener('click', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.closest('button')) return;
+            state.selectedId = seg.id;
+            video.currentTime = timeOfFrame(seg.start_frame);
+            renderLanes();
+            renderSegmentList();
+        });
+        // Inline edits on start/end
+        row.querySelectorAll('input[data-field]').forEach(inp => {
+            inp.addEventListener('change', () => {
+                const field = inp.dataset.field;
+                const val = parseInt(inp.value, 10);
+                if (isNaN(val) || val < 0) { inp.value = seg[field]; return; }
+                const prev = seg[field];
+                seg[field] = val;
+                if (seg.start_frame >= seg.end_frame) {
+                    showToast('起点必须早于终点', 'error');
+                    seg[field] = prev;   // revert
+                    inp.value = prev;
+                    return;
+                }
+                renderLanes();
+                renderSegmentList();
+            });
+        });
+        // Success toggle: cycles null → true → false → null
+        row.querySelector('[data-action="toggle-success"]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            seg.success = seg.success === null ? true
+                        : seg.success === true ? false
+                        : null;
+            renderSegmentList();
+        });
+        // Delete
+        row.querySelector('[data-action="delete"]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            state.segments = state.segments.filter(s => s.id !== seg.id);
+            if (state.selectedId === seg.id) state.selectedId = null;
+            renderLanes();
+            renderSegmentList();
+        });
+        segmentListEl.appendChild(row);
+    });
+}
+
+renderSegmentList();
+console.log('embodied.js: segment list ready');
