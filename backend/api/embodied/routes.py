@@ -1,0 +1,72 @@
+"""Embodied-AI sub-task annotation endpoints.
+
+POST /api/embodied/segments  — full-replace write of a labeler's segment list
+GET  /api/embodied/segments  — read current segments for an episode+annotator pair
+
+Output path mirrors a LeRobot dataset:
+  <DATA_ROOT>/<episode_id>/meta/annotations/<annotator_id>/subtask_segments.v1.jsonl
+where DATA_ROOT defaults to backend/data/embodied/ and is overridable via the
+XINGJU_EMBODIED_DATA_ROOT env var (used by tests to redirect to tmp_path).
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel
+
+from .schema import SubtaskSegment
+
+
+router = APIRouter(prefix="/api/embodied", tags=["embodied"])
+
+
+def _data_root() -> Path:
+    return Path(os.environ.get(
+        "XINGJU_EMBODIED_DATA_ROOT",
+        Path(__file__).resolve().parents[2] / "data" / "embodied",
+    ))
+
+
+def _segments_path(episode_id: str, annotator_id: UUID) -> Path:
+    return _data_root() / episode_id / "meta" / "annotations" / str(annotator_id) / "subtask_segments.v1.jsonl"
+
+
+class SegmentsRequest(BaseModel):
+    episode_id: str
+    annotator_id: UUID
+    segments: list[SubtaskSegment]
+
+
+class SegmentsResponse(BaseModel):
+    written: int
+    path: str
+
+
+@router.post("/segments", response_model=SegmentsResponse)
+def post_segments(req: SegmentsRequest) -> SegmentsResponse:
+    out = _segments_path(req.episode_id, req.annotator_id)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w") as f:
+        for seg in req.segments:
+            f.write(seg.model_dump_json() + "\n")
+    return SegmentsResponse(written=len(req.segments), path=str(out))
+
+
+@router.get("/segments", response_model=list[SubtaskSegment])
+def get_segments(
+    episode_id: str = Query(...),
+    annotator_id: UUID = Query(...),
+) -> list[SubtaskSegment]:
+    path = _segments_path(episode_id, annotator_id)
+    if not path.exists():
+        return []
+    out: list[SubtaskSegment] = []
+    with path.open() as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                out.append(SubtaskSegment.model_validate_json(line))
+    return out
