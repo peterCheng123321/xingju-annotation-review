@@ -88,3 +88,7 @@ logs/
 *.pptx
 *.xlsx
 *.csv
+
+# Embodied labeler — user data, but keep dir tracked
+backend/data/embodied/*
+!backend/data/embodied/.gitkeep
