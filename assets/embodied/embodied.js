@@ -463,3 +463,60 @@ function renderSegmentList() {
 
 renderSegmentList();
 console.log('embodied.js: segment list ready');
+
+// ----------------------------------------------------------------------------
+// Save / Load via backend at http://127.0.0.1:8001
+// ----------------------------------------------------------------------------
+
+const saveBtn = document.getElementById('save-btn');
+const EPISODE_ID = 'demo_episode';
+const API_BASE = 'http://127.0.0.1:8001';
+
+async function saveAll() {
+    const annotator_id = getAnnotatorId();
+    const segments = state.segments.map(s => ({
+        annotator_id: s.annotator_id,
+        episode_index: s.episode_index,
+        start_frame: s.start_frame,
+        end_frame: s.end_frame,
+        skill_id: s.skill_id,
+        success: s.success,
+    }));
+    try {
+        const r = await fetch(`${API_BASE}/api/embodied/segments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ episode_id: EPISODE_ID, annotator_id, segments }),
+        });
+        if (!r.ok) {
+            const txt = await r.text();
+            showToast(`保存失败: ${r.status} ${txt.slice(0, 80)}`, 'error');
+            return;
+        }
+        const data = await r.json();
+        showToast(`已保存 ${data.written} 个片段`, 'success');
+    } catch (e) {
+        showToast(`保存失败：后端无响应 (${e.message})`, 'error');
+    }
+}
+
+async function loadExisting() {
+    const annotator_id = getAnnotatorId();
+    try {
+        const r = await fetch(`${API_BASE}/api/embodied/segments?episode_id=${EPISODE_ID}&annotator_id=${annotator_id}`);
+        if (!r.ok) return;
+        const segs = await r.json();
+        // Tag each loaded segment with a fresh client id (server doesn't track ids)
+        state.segments = segs.map(s => ({ ...s, id: state.nextId++ }));
+        renderLanes();
+        renderSegmentList();
+        if (segs.length) showToast(`已加载 ${segs.length} 个保存的片段`);
+    } catch (e) {
+        showToast(`无法加载已保存段 (${e.message})`, 'error');
+    }
+}
+
+saveBtn.addEventListener('click', saveAll);
+
+loadExisting();
+console.log('embodied.js: save/load ready');
