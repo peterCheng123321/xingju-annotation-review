@@ -266,3 +266,113 @@ video.addEventListener('loadedmetadata', () => { renderLanes(); updatePlayhead()
 
 loadGripper();
 console.log('embodied.js: timeline ready');
+
+// ----------------------------------------------------------------------------
+// Segment creation: keyboard S toggle, buttons, click-and-drag on timeline
+// ----------------------------------------------------------------------------
+
+const btnMarkStart = document.getElementById('btn-mark-start');
+const btnMarkEnd = document.getElementById('btn-mark-end');
+const segmentStatus = document.getElementById('segment-status');
+
+state.pendingStart = null;   // null or frame number while a segment is open
+state.nextId = 1;
+
+function showToast(msg, kind = 'info') {
+    const container = document.getElementById('toast-container');
+    const t = document.createElement('div');
+    const color = kind === 'error' ? 'bg-red-600'
+                : kind === 'success' ? 'bg-emerald-600'
+                : 'bg-zinc-700';
+    t.className = `${color} text-white text-sm px-4 py-2 rounded shadow-lg`;
+    t.textContent = msg;
+    container.appendChild(t);
+    setTimeout(() => t.remove(), 3000);
+}
+
+function getAnnotatorId() {
+    let id = localStorage.getItem('embodied.annotator_id');
+    if (!id) {
+        id = crypto.randomUUID();
+        localStorage.setItem('embodied.annotator_id', id);
+    }
+    return id;
+}
+
+function commitSegment(start, end, skillId) {
+    const seg = {
+        id: state.nextId++,
+        annotator_id: getAnnotatorId(),
+        episode_index: 0,
+        start_frame: start,
+        end_frame: end,
+        skill_id: skillId,
+        success: null,
+    };
+    state.segments.push(seg);
+    renderLanes();
+    if (typeof renderSegmentList === 'function') renderSegmentList();
+    showToast(`Added ${skillId} [${start}, ${end})`, 'success');
+}
+
+function toggleSegment() {
+    const curFrame = frameOf(video.currentTime || 0);
+    if (state.pendingStart === null) {
+        // Open new segment
+        state.pendingStart = curFrame;
+        btnMarkStart.classList.add('hidden');
+        btnMarkEnd.classList.remove('hidden');
+        segmentStatus.textContent = `Segment open at frame ${curFrame} — scrub to end, press S again`;
+    } else {
+        // Close
+        const start = state.pendingStart;
+        const end = curFrame;
+        state.pendingStart = null;
+        btnMarkStart.classList.remove('hidden');
+        btnMarkEnd.classList.add('hidden');
+        segmentStatus.textContent = '';
+        if (end <= start) {
+            showToast('终点必须晚于起点 (end must be > start)', 'error');
+            return;
+        }
+        commitSegment(start, end, state.activeSkillId);
+    }
+}
+
+btnMarkStart.addEventListener('click', toggleSegment);
+btnMarkEnd.addEventListener('click', toggleSegment);
+
+document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        toggleSegment();
+    }
+});
+
+// Click-and-drag on the timeline lane SVG = third creation path.
+// A drag of ≥2 frames commits a segment with the active skill.
+let drag = null;
+lanesSvg.addEventListener('mousedown', (e) => {
+    if (e.target.tagName === 'rect' || e.target.tagName === 'text') return;
+    const rect = lanesSvg.getBoundingClientRect();
+    const pct = (e.clientX - rect.left) / rect.width;
+    const startFrame = Math.round(pct * totalFrames());
+    drag = { startFrame, startX: e.clientX };
+});
+window.addEventListener('mouseup', (e) => {
+    if (!drag) return;
+    const rect = lanesSvg.getBoundingClientRect();
+    const pct = (e.clientX - rect.left) / rect.width;
+    const endFrame = Math.round(pct * totalFrames());
+    if (Math.abs(endFrame - drag.startFrame) >= 2) {
+        commitSegment(
+            Math.min(drag.startFrame, endFrame),
+            Math.max(drag.startFrame, endFrame),
+            state.activeSkillId,
+        );
+    }
+    drag = null;
+});
+
+console.log('embodied.js: segment creation ready');
