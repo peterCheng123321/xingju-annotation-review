@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>嵌入式 AI 标注 · 星聚</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#0d4f4a',
+                        secondary: '#1f7a6b',
+                        dark: '#16201f',
+                        light: '#fcfcfd',
+                        accent: '#ff5a36',
+                    },
+                    fontFamily: {
+                        sans: ['"IBM Plex Sans SC"', 'sans-serif'],
+                        mono: ['"IBM Plex Mono"', 'monospace'],
+                    },
+                },
+            },
+        };
+    </script>
+    <link rel="stylesheet" href="assets/embodied/embodied.css">
+</head>
+<body class="bg-dark text-light font-sans antialiased min-h-screen">
+    <header class="border-b border-zinc-800 px-6 py-3 flex items-center gap-4">
+        <a href="index.html" class="text-zinc-400 hover:text-light transition">
+            <i class="fa fa-arrow-left mr-1"></i> 返回
+        </a>
+        <h1 class="text-lg font-medium">嵌入式 AI 标注</h1>
+        <span class="text-zinc-500 font-mono text-sm">lerobot/droid_100 · ep 0 · ext_left</span>
+        <button id="help-btn" class="ml-auto text-zinc-400 hover:text-light" title="键盘快捷键 (?)">
+            <i class="fa fa-keyboard-o"></i>
+        </button>
+    </header>
+
+    <main class="max-w-[1440px] mx-auto p-6 space-y-4">
+        <section id="video-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
+            <div class="text-zinc-500 text-sm">[Task 7: video panel goes here]</div>
+        </section>
+        <section id="palette-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-3">
+            <div class="text-zinc-500 text-sm">[Task 8: label palette goes here]</div>
+        </section>
+        <section id="timeline-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
+            <div class="text-zinc-500 text-sm">[Task 9: timeline strip goes here]</div>
+        </section>
+        <section id="segments-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
+            <div class="text-zinc-500 text-sm">[Task 11: segment list goes here]</div>
+        </section>
+        <div class="flex justify-end">
+            <button id="save-btn" class="px-5 py-2 rounded bg-accent hover:bg-accent/90 text-white font-medium">
+                保存全部 Save all <i class="fa fa-arrow-right ml-1"></i>
+            </button>
+        </div>
+    </main>
+
+    <div id="toast-container" class="fixed top-4 right-4 space-y-2 z-50"></div>
+
+    <script src="assets/embodied/embodied.js" type="module"></script>
+</body>
+</html>
