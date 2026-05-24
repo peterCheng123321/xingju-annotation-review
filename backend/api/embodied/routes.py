@@ -49,9 +49,27 @@ class SegmentsResponse(BaseModel):
 def post_segments(req: SegmentsRequest) -> SegmentsResponse:
     out = _segments_path(req.episode_id, req.annotator_id)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w") as f:
-        for seg in req.segments:
-            f.write(seg.model_dump_json() + "\n")
+    # Atomic write: serialize to a sibling .tmp, fsync to flush the page cache,
+    # then os.replace into place. os.replace is atomic on POSIX, so a crash
+    # mid-write (process kill, OOM, disk-full at flush) leaves the previous
+    # file intact rather than truncated/empty. Mitigates the documented
+    # truncate-and-die hazard when auto-save fires from multiple tabs.
+    tmp = out.with_suffix(out.suffix + ".tmp")
+    try:
+        with tmp.open("w") as f:
+            for seg in req.segments:
+                f.write(seg.model_dump_json() + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, out)
+    except Exception:
+        # Best-effort cleanup of the partial temp file; re-raise so FastAPI
+        # surfaces the failure to the caller rather than masking it.
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return SegmentsResponse(written=len(req.segments), path=str(out))
 
 

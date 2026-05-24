@@ -4,11 +4,18 @@
  * Vanilla ES module — no build step.
  */
 
-// Source video metadata. demo_episode.mp4 is 15 fps (verified via ffprobe in T5 prep).
-const VIDEO_FPS = 15;
+// Source video metadata. Default 15 fps for the bundled DROID clip; overwritten
+// by loadEpisodeMeta() if episode_meta.json provides a different `fps` value.
+// Using `let` (not `const`) so per-episode fps can be applied at runtime.
+let VIDEO_FPS = 15;
 
 const video = document.getElementById('video');
+const videoFrame = document.getElementById('video-frame');
+const videoLoading = document.getElementById('video-loading');
 const videoError = document.getElementById('video-error');
+const videoErrorMessage = document.getElementById('video-error-message');
+const videoRetry = document.getElementById('video-retry');
+const videoSourceStatus = document.getElementById('video-source-status');
 const scrubBar = document.getElementById('scrub-bar');
 const scrubFill = document.getElementById('scrub-fill');
 const scrubHead = document.getElementById('scrub-head');
@@ -21,6 +28,7 @@ const timeCurrent = document.getElementById('time-current');
 const timeTotal = document.getElementById('time-total');
 const frameCurrent = document.getElementById('frame-current');
 const frameTotal = document.getElementById('frame-total');
+const videoSourcePath = video.dataset.videoSrc || video.querySelector('source')?.getAttribute('src') || 'assets/embodied/demo_episode.mp4';
 
 function fmtTime(seconds) {
     const m = Math.floor(seconds / 60);
@@ -30,6 +38,98 @@ function fmtTime(seconds) {
 
 function frameOf(seconds) { return Math.round(seconds * VIDEO_FPS); }
 function timeOfFrame(frame) { return frame / VIDEO_FPS; }
+
+function syncPlayButton(forcePlaying = null) {
+    const isPlaying = forcePlaying === null ? !video.paused : Boolean(forcePlaying);
+    btnPlay.innerHTML = isPlaying
+        ? '<i class="fa fa-pause text-base"></i>'
+        : '<i class="fa fa-play text-base pl-0.5"></i>';
+}
+
+function videoSourceLabel() {
+    return videoSourcePath.split('/').filter(Boolean).pop() || videoSourcePath;
+}
+
+function videoControlElements() {
+    return [
+        btnPlay,
+        btnBack10,
+        btnBack1,
+        btnFwd1,
+        btnFwd10,
+        document.getElementById('playback-rate'),
+        document.getElementById('btn-loop'),
+        document.getElementById('btn-mark-start'),
+        document.getElementById('btn-mark-end'),
+    ].filter(Boolean);
+}
+
+function setVideoPlayerState(state, message = '') {
+    if (!videoFrame) return;
+    videoFrame.dataset.playerState = state;
+    videoLoading?.classList.toggle('hidden', state !== 'loading');
+    videoError?.classList.toggle('hidden', state !== 'error');
+    video.classList.toggle('opacity-0', state === 'error');
+
+    const disabled = state === 'error' || state === 'loading';
+    for (const control of videoControlElements()) {
+        control.disabled = disabled;
+        control.setAttribute('aria-disabled', String(disabled));
+    }
+
+    if (videoSourceStatus) {
+        if (state === 'ready') {
+            const duration = Number.isFinite(video.duration) ? fmtTime(video.duration) : '--:--.---';
+            const size = video.videoWidth && video.videoHeight ? `${video.videoWidth}×${video.videoHeight}` : 'metadata';
+            videoSourceStatus.textContent = `${videoSourceLabel()} · ${size} · ${duration}`;
+        } else if (state === 'error') {
+            videoSourceStatus.textContent = `${videoSourceLabel()} · 加载失败`;
+        } else {
+            videoSourceStatus.textContent = `${videoSourceLabel()} · 载入中`;
+        }
+    }
+
+    if (state === 'error' && videoErrorMessage) {
+        videoErrorMessage.textContent = message || '无法读取当前视频源，请检查本地素材或重新加载。';
+    }
+}
+
+function handleVideoLoadError() {
+    const mediaError = video.error;
+    const codeMap = {
+        1: '视频加载被中断，请重新加载当前素材。',
+        2: '浏览器无法读取视频文件，请确认本地服务器仍在运行。',
+        3: '视频文件存在但无法解码，请更换为 H.264 MP4。',
+        4: '当前浏览器不支持这个视频格式，请使用 H.264 MP4 素材。',
+    };
+    const message = codeMap[mediaError?.code] || '视频源没有返回可播放内容，请重新加载或更换素材。';
+    jklStopReverse();
+    setVideoPlayerState('error', message);
+}
+
+function retryVideoLoad() {
+    setVideoPlayerState('loading');
+    jklStopReverse();
+    video.pause();
+    video.removeAttribute('src');
+    const source = video.querySelector('source');
+    if (source) source.src = videoSourcePath;
+    video.load();
+}
+
+async function safePlayVideo() {
+    try {
+        await video.play();
+        syncPlayButton(true);
+    } catch (error) {
+        if (video.error) {
+            handleVideoLoadError();
+            return;
+        }
+        syncPlayButton(false);
+        showToast(`无法播放视频：${error.message || '请再次点击播放'}`, 'error');
+    }
+}
 
 function updateTimeUI() {
     const cur = video.currentTime || 0;
@@ -58,19 +158,28 @@ function stepFrame(delta) {
 function togglePlay() {
     if (video.paused || (typeof jklState !== 'undefined' && jklState.mode === 'rev')) {
         if (typeof jklL === 'function') jklL();
-        else { video.play(); btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>'; }
+        else { void safePlayVideo(); }
     } else {
         if (typeof jklK === 'function') jklK();
         else { video.pause(); btnPlay.innerHTML = '<i class="fa fa-play text-base pl-0.5"></i>'; }
     }
 }
 
-video.addEventListener('loadedmetadata', updateTimeUI);
-video.addEventListener('timeupdate', updateTimeUI);
-video.addEventListener('error', () => {
-    video.classList.add('opacity-0');
-    videoError.classList.remove('hidden');
+video.addEventListener('loadstart', () => setVideoPlayerState('loading'));
+video.addEventListener('loadedmetadata', () => {
+    updateTimeUI();
+    setVideoPlayerState('ready');
 });
+video.addEventListener('canplay', () => setVideoPlayerState('ready'));
+video.addEventListener('timeupdate', updateTimeUI);
+video.addEventListener('play', () => syncPlayButton(true));
+video.addEventListener('pause', () => {
+    if (jklState?.mode !== 'rev') syncPlayButton(false);
+});
+video.addEventListener('ended', () => syncPlayButton(false));
+video.addEventListener('error', handleVideoLoadError);
+videoRetry?.addEventListener('click', retryVideoLoad);
+setVideoPlayerState(video.readyState >= 1 ? 'ready' : 'loading');
 
 btnPlay.addEventListener('click', togglePlay);
 video.addEventListener('click', togglePlay);  // standard UX: click video toggles play
@@ -124,7 +233,7 @@ function jklK() {
     if (!video.paused) video.pause();
     // Sync the playback-rate dropdown to 1× when JKL pauses
     if (playbackRateEl) playbackRateEl.value = '1';
-    btnPlay.innerHTML = '<i class="fa fa-play text-base pl-0.5"></i>';
+    syncPlayButton(false);
 }
 function jklL() {
     const now = performance.now();
@@ -137,9 +246,9 @@ function jklL() {
     jklState.lastTapTime = now;
     jklStopReverse();
     video.playbackRate = jklState.rate;
-    if (video.paused) video.play();
+    if (video.paused) void safePlayVideo();
     if (playbackRateEl && jklState.rate <= 2) playbackRateEl.value = String(jklState.rate);
-    btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>';
+    syncPlayButton(true);
     if (jklState.rate > 1) showToast(`▶ ${jklState.rate}×`, 'info');
 }
 function jklJ() {
@@ -153,7 +262,7 @@ function jklJ() {
     jklState.lastTapTime = now;
     video.pause();
     jklStartReverse(jklState.rate);
-    btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>';
+    syncPlayButton(true);
     showToast(`◀ ${jklState.rate}×`, 'info');
 }
 
@@ -183,7 +292,7 @@ function setLoop(on) {
     const sel = state.segments.find(s => s.id === state.selectedId);
     if (sel) {
         video.currentTime = timeOfFrame(sel.start_frame);
-        if (video.paused) video.play();
+        if (video.paused) void safePlayVideo();
     } else {
         showToast('Select a segment first to loop it', 'info');
     }
@@ -238,22 +347,159 @@ document.addEventListener('keydown', (e) => {
 console.log('embodied.js: video controls ready');
 
 // ----------------------------------------------------------------------------
-// Label palette (5 skills, fixed taxonomy)
+// Label palette (schema-driven taxonomy)
 // ----------------------------------------------------------------------------
 
-const SKILLS = [
-    { id: 'reach', label: '接近 reach', color: '#7c3aed' },
-    { id: 'grasp', label: '抓取 grasp', color: '#10b981' },
-    { id: 'place', label: '放置 place', color: '#f59e0b' },
-    { id: 'lift',  label: '抬起 lift',  color: '#0ea5e9' },
-    { id: 'idle',  label: '空闲 idle', color: '#71717a' },
+const FALLBACK_LABEL_SCHEMAS = [
+    {
+        id: 'tabletop_manipulation',
+        name: '桌面操作',
+        description: '适合抓取、放置、移动物体的机器人桌面任务。',
+        labels: [
+            { id: 'reach', label: '接近 reach', color: '#7c3aed' },
+            { id: 'grasp', label: '抓取 grasp', color: '#10b981' },
+            { id: 'lift', label: '抬起 lift', color: '#0ea5e9' },
+            { id: 'transport', label: '移动 transport', color: '#2563eb' },
+            { id: 'place', label: '放置 place', color: '#f59e0b' },
+            { id: 'adjust', label: '微调 adjust', color: '#ec4899' },
+            { id: 'release', label: '松开 release', color: '#14b8a6' },
+            { id: 'idle', label: '空闲 idle', color: '#71717a' },
+        ],
+    },
 ];
+
+let labelSchemas = FALLBACK_LABEL_SCHEMAS;
+let activeLabelSchema = labelSchemas[0];
+let SKILLS = activeLabelSchema.labels.slice();
+let episodePreferredSchemaId = '';
+let labelSchemasLoaded = false;
 
 const state = {
     activeSkillId: SKILLS[0].id,
 };
 
 const palette = document.getElementById('palette');
+const labelSchemaSelect = document.getElementById('label-schema-select');
+const labelSchemaDescription = document.getElementById('label-schema-description');
+
+function getSkillById(skillId) {
+    return SKILLS.find(s => s.id === skillId) || {
+        id: skillId || 'unknown',
+        label: skillId || '未知标签',
+        color: '#64748b',
+    };
+}
+
+function normalizeLabelSchemas(payload) {
+    const rawSchemas = Array.isArray(payload?.schemas) ? payload.schemas : [];
+    const cleaned = rawSchemas.map(schema => ({
+        id: String(schema.id || '').trim(),
+        name: String(schema.name || schema.id || '').trim(),
+        description: String(schema.description || '').trim(),
+        labels: Array.isArray(schema.labels) ? schema.labels
+            .filter(label => label?.id && label?.label && label?.color)
+            .map(label => ({
+                id: String(label.id).trim(),
+                label: String(label.label).trim(),
+                color: String(label.color).trim(),
+            }))
+            : [],
+    })).filter(schema => schema.id && schema.name && schema.labels.length > 0);
+    return {
+        defaultSchemaId: payload?.default_schema_id || cleaned[0]?.id,
+        schemas: cleaned.length ? cleaned : FALLBACK_LABEL_SCHEMAS,
+    };
+}
+
+function renderLabelSchemaSelect() {
+    if (!labelSchemaSelect) return;
+    labelSchemaSelect.innerHTML = labelSchemas
+        .map(schema => `<option value="${schema.id}">${schema.name}</option>`)
+        .join('');
+    labelSchemaSelect.value = activeLabelSchema.id;
+    if (labelSchemaDescription) {
+        labelSchemaDescription.textContent = activeLabelSchema.description || '按任务选择可用动作标签';
+    }
+}
+
+function buildSkillOptionsHtml(currentSkillId = '') {
+    const hasCurrent = SKILLS.some(skill => skill.id === currentSkillId);
+    const options = SKILLS.map(skill => `<option value="${skill.id}">${skill.label}</option>`);
+    if (currentSkillId && !hasCurrent) {
+        options.push(`<option value="${currentSkillId}">${currentSkillId}（旧标签）</option>`);
+    }
+    return options.join('');
+}
+
+function syncSkillSelectOptions(selectEl, selectedSkillId) {
+    if (!selectEl) return;
+    if (selectEl.dataset.schemaId !== activeLabelSchema.id) {
+        selectEl.innerHTML = buildSkillOptionsHtml(selectedSkillId);
+        selectEl.dataset.schemaId = activeLabelSchema.id;
+    }
+    selectEl.value = selectedSkillId;
+}
+
+function refreshSchemaDependentViews() {
+    renderPalette();
+    if (typeof renderLanes === 'function') renderLanes();
+    try {
+        if (typeof renderGoldLane === 'function' && Array.isArray(GOLD_SEGMENTS)) renderGoldLane(GOLD_SEGMENTS);
+    } catch (e) {
+        // GOLD_SEGMENTS is declared later in module initialization.
+    }
+    if (typeof renderSegmentList === 'function') renderSegmentList();
+}
+
+function setLabelSchema(schemaId, { persist = true, refresh = true } = {}) {
+    const nextSchema = labelSchemas.find(schema => schema.id === schemaId) || labelSchemas[0];
+    if (!nextSchema) return;
+    activeLabelSchema = nextSchema;
+    SKILLS = activeLabelSchema.labels.slice();
+    if (!SKILLS.some(skill => skill.id === state.activeSkillId)) {
+        state.activeSkillId = SKILLS[0]?.id || '';
+    }
+    renderLabelSchemaSelect();
+    if (persist) {
+        try { localStorage.setItem('embodied.label_schema_id', activeLabelSchema.id); } catch (e) { /* ignore storage failures */ }
+    }
+    if (refresh) refreshSchemaDependentViews();
+    const selectedSkill = getSkillById(state.activeSkillId);
+    const ms = document.getElementById('btn-mark-start');
+    if (ms && selectedSkill) {
+        ms.style.borderLeft = `4px solid ${selectedSkill.color}`;
+        const dot = ms.querySelector('i.fa-circle');
+        if (dot) dot.style.color = selectedSkill.color;
+    }
+}
+
+async function loadLabelSchemas(preferredSchemaId = '') {
+    try {
+        const r = await fetch('assets/embodied/label_schemas.json');
+        if (r.ok) {
+            const payload = await r.json();
+            const normalized = normalizeLabelSchemas(payload);
+            labelSchemas = normalized.schemas;
+            const storedSchemaId = (() => {
+                try { return localStorage.getItem('embodied.label_schema_id') || ''; } catch (e) { return ''; }
+            })();
+            labelSchemasLoaded = true;
+            setLabelSchema(preferredSchemaId || storedSchemaId || episodePreferredSchemaId || normalized.defaultSchemaId, { persist: false });
+            return;
+        }
+    } catch (e) {
+        // Fall through to the local fallback schema.
+    }
+    labelSchemasLoaded = true;
+    setLabelSchema(preferredSchemaId || FALLBACK_LABEL_SCHEMAS[0].id, { persist: false });
+}
+
+if (labelSchemaSelect) {
+    labelSchemaSelect.addEventListener('change', (e) => {
+        setLabelSchema(e.target.value, { persist: true });
+        showToast(`标签集已切换为 ${activeLabelSchema.name}`, 'success');
+    });
+}
 
 function renderPalette() {
     palette.innerHTML = '';
@@ -280,7 +526,7 @@ function setActiveSkill(skillId) {
     // Tint the Mark Start button with the active skill's color so the labeler
     // can see what color the next segment will get.
     const ms = document.getElementById('btn-mark-start');
-    const skill = SKILLS.find(s => s.id === skillId);
+    const skill = getSkillById(skillId);
     if (ms && skill) {
         ms.style.borderLeft = `4px solid ${skill.color}`;
         const dot = ms.querySelector('i.fa-circle');
@@ -300,7 +546,7 @@ document.addEventListener('keydown', (e) => {
     const targetSkill = SKILLS[n - 1].id;
 
     if (e.shiftKey) {
-        // Shift+1-5: reassign the selected segment's skill (Update operation)
+        // Shift+1-9: reassign the selected segment's skill (Update operation)
         const sel = state.segments.find(s => s.id === state.selectedId);
         if (!sel) {
             showToast('选中一个片段先 (select a segment first)', 'error');
@@ -316,7 +562,7 @@ document.addEventListener('keydown', (e) => {
         return;
     }
 
-    // Plain 1-5: set the active skill (for the next segment created)
+    // Plain 1-9: set the active skill (for the next segment created)
     setActiveSkill(targetSkill);
     // Brief flash on the activated pill so keyboard activation registers
     // visually, not just via the .active ring transition.
@@ -328,6 +574,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 renderPalette();
+renderLabelSchemaSelect();
+loadLabelSchemas();
 console.log('embodied.js: palette ready');
 
 // ----------------------------------------------------------------------------
@@ -398,7 +646,7 @@ function renderLanes() {
 
     state.segments.forEach(seg => {
         touched.add(seg.id);
-        const skill = SKILLS.find(s => s.id === seg.skill_id) || SKILLS[SKILLS.length - 1];
+        const skill = getSkillById(seg.skill_id);
         const x = frameToPct(seg.start_frame);
         const w = frameToPct(seg.end_frame - seg.start_frame);
         const y = seg._lane * LANE_HEIGHT + 4;
@@ -472,7 +720,7 @@ function renderLanes() {
         if (w > 6) {
             text.setAttribute('x', (x + 0.3) + '%');
             text.setAttribute('y', y + 14);
-            text.textContent = seg.skill_id;
+            text.textContent = skill.label?.split(' ')[0] || seg.skill_id;
             text.style.display = '';
         } else {
             text.style.display = 'none';
@@ -505,6 +753,14 @@ async function loadEpisodeMeta() {
         const r = await fetch('assets/embodied/episode_meta.json');
         if (!r.ok) return;
         const meta = await r.json();
+        // Apply per-episode fps if provided. Default 15 set in module-level
+        // declaration; all frameOf/timeOfFrame conversions pick this up
+        // automatically since they read VIDEO_FPS at call time.
+        if (typeof meta.fps === 'number' && meta.fps > 0) {
+            VIDEO_FPS = meta.fps;
+            updateTimeUI();   // refresh the frame readouts in case duration
+                              // was known before fps changed
+        }
         const taskText = document.getElementById('task-text');
         const taskZh = document.getElementById('task-text-zh');
         const datasetLabel = document.getElementById('dataset-label');
@@ -513,9 +769,20 @@ async function loadEpisodeMeta() {
         if (datasetLabel && meta.dataset) {
             datasetLabel.textContent = `${meta.dataset} · ep ${meta.episode_index} · ${meta.camera || 'cam'}`;
         }
+        if (meta.label_schema_id) {
+            episodePreferredSchemaId = meta.label_schema_id;
+            const storedSchemaId = (() => {
+                try { return localStorage.getItem('embodied.label_schema_id') || ''; } catch (e) { return ''; }
+            })();
+            if (labelSchemasLoaded && !storedSchemaId) {
+                setLabelSchema(episodePreferredSchemaId, { persist: false });
+            }
+        }
+        return meta;
     } catch (e) {
         // No-op — header just shows the placeholder
     }
+    return null;
 }
 loadEpisodeMeta();
 
@@ -615,39 +882,40 @@ function renderGoldLane(golds) {
     goldSvg.innerHTML = '';
     const total = totalFrames() || golds[golds.length - 1].end_frame;
     golds.forEach(g => {
-        const skill = SKILLS.find(s => s.id === g.skill_id) || SKILLS[SKILLS.length - 1];
+        const skill = getSkillById(g.skill_id);
         const x = (g.start_frame / total) * 100;
         const w = ((g.end_frame - g.start_frame) / total) * 100;
         const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         rect.setAttribute('x', x + '%');
-        rect.setAttribute('y', 2);
+        rect.setAttribute('y', 5);
         rect.setAttribute('width', w + '%');
-        rect.setAttribute('height', 18);
-        rect.setAttribute('rx', 4);
+        rect.setAttribute('height', 22);
+        rect.setAttribute('rx', 6);
         rect.setAttribute('fill', skill.color);
-        rect.setAttribute('fill-opacity', '0.18');
+        rect.setAttribute('fill-opacity', '0.16');
         rect.setAttribute('stroke', skill.color);
-        rect.setAttribute('stroke-opacity', '0.55');
-        rect.setAttribute('stroke-width', '1');
-        rect.setAttribute('stroke-dasharray', '3 2');
+        rect.setAttribute('stroke-opacity', '0.72');
+        rect.setAttribute('stroke-width', '1.5');
+        rect.setAttribute('stroke-dasharray', '4 3');
         rect.setAttribute('role', 'img');
-        rect.setAttribute('aria-label', `Gold reference: ${g.skill_id}, frames ${g.start_frame} to ${g.end_frame}. ${g.instruction_text || ''}`);
+        rect.setAttribute('aria-label', `参考片段：${skill.label || g.skill_id}，第 ${g.start_frame} 到 ${g.end_frame} 帧。${g.instruction_text || ''}`);
         // Tooltip on hover
         const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
-        title.textContent = `${g.skill_id} · ${g.start_frame}–${g.end_frame} · ${g.instruction_text || ''}`;
+        title.textContent = `${skill.label || g.skill_id} · ${g.start_frame}–${g.end_frame} · ${g.instruction_text || ''}`;
         rect.appendChild(title);
         goldSvg.appendChild(rect);
         // Label text
-        if (w > 4) {
+        if (w > 5) {
             const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-            text.setAttribute('x', (x + 0.4) + '%');
-            text.setAttribute('y', 14);
+            text.setAttribute('x', (x + 0.5) + '%');
+            text.setAttribute('y', 20);
             text.setAttribute('fill', skill.color);
-            text.setAttribute('font-size', '9');
+            text.setAttribute('font-size', '10');
             text.setAttribute('font-family', 'IBM Plex Mono, monospace');
-            text.setAttribute('opacity', '0.85');
+            text.setAttribute('font-weight', '700');
+            text.setAttribute('opacity', '0.95');
             text.setAttribute('pointer-events', 'none');
-            text.textContent = g.skill_id;
+            text.textContent = skill.label?.split(' ')[0] || g.skill_id;
             goldSvg.appendChild(text);
         }
     });
@@ -717,7 +985,7 @@ function renderPendingGhost() {
         g.setAttribute('pointer-events', 'none');
         lanesSvg.appendChild(g);
     }
-    const skill = SKILLS.find(s => s.id === state.activeSkillId);
+    const skill = getSkillById(state.activeSkillId);
     g.setAttribute('x', frameToPct(lo) + '%');
     g.setAttribute('width', Math.max(0.3, frameToPct(hi - lo)) + '%');
     g.setAttribute('fill', skill.color);
@@ -873,7 +1141,7 @@ function toggleSegment() {
         state.pendingStart = curFrame;
         btnMarkStart.classList.add('hidden');
         btnMarkEnd.classList.remove('hidden');
-        const skill = SKILLS.find(s => s.id === state.activeSkillId);
+        const skill = getSkillById(state.activeSkillId);
         segmentStatus.classList.remove('hidden');
         segmentStatus.innerHTML = `
             <i class="fa fa-circle text-accent" style="animation: pulse 1.5s ease-in-out infinite;"></i>
@@ -981,7 +1249,7 @@ lanesSvg.addEventListener('mousedown', (e) => {
     const rect = lanesSvg.getBoundingClientRect();
     const pct = (e.clientX - rect.left) / rect.width;
     const startFrame = Math.round(pct * totalFrames());
-    drag = { startFrame, startX: e.clientX };
+    drag = { startFrame };
 });
 window.addEventListener('mouseup', (e) => {
     if (!drag) return;
@@ -1020,18 +1288,34 @@ const segCount = document.getElementById('seg-count');
 
 const rowByIdMap = new Map();   // segId → row DIV
 const EMPTY_STATE_HTML = `
-    <div class="empty-state flex flex-col items-center justify-center py-8 text-zinc-500">
-        <div class="w-12 h-12 mb-3 rounded-full bg-zinc-800/60 ring-1 ring-zinc-700 flex items-center justify-center text-zinc-600">
-            <i class="fa fa-pencil-square-o text-xl"></i>
+    <div class="embodied-empty-segments empty-state">
+        <div class="embodied-empty-summary">
+            <div class="embodied-empty-icon" aria-hidden="true">
+                <i class="fa fa-pencil-square-o"></i>
+            </div>
+            <div>
+                <p class="embodied-empty-eyebrow">当前清单为空</p>
+                <h3>从第一个动作片段开始</h3>
+                <p>选好技能后，在视频里标记动作开始和结束，片段会自动出现在这里供复核。</p>
+            </div>
         </div>
-        <p class="text-sm">还没有片段</p>
-        <p class="text-xs text-zinc-600 mt-1">
-            按 <kbd class="px-1.5 py-0.5 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd>
-            在视频上标记起点和终点
-        </p>
+        <div class="embodied-empty-steps" aria-label="标注步骤">
+            <span><strong>1</strong> 选技能</span>
+            <span><strong>2</strong> 标起点</span>
+            <span><strong>3</strong> 标终点并复核</span>
+        </div>
+        <div class="embodied-empty-buttons">
+            <button type="button" class="embodied-empty-action" data-action="empty-mark-start">
+                <i class="fa fa-circle"></i>
+                从当前帧开始标记
+            </button>
+            <button type="button" class="embodied-empty-secondary" data-action="empty-open-shortcuts">
+                <i class="fa fa-keyboard-o"></i>
+                查看快捷键
+            </button>
+        </div>
     </div>
 `;
-const SKILL_OPTIONS_HTML = SKILLS.map(s => `<option value="${s.id}">${s.id}</option>`).join('');
 const ROW_TEMPLATE = `
     <span class="skill-dot inline-block w-3 h-3 rounded-full flex-shrink-0"></span>
     <select data-action="change-skill"
@@ -1039,9 +1323,7 @@ const ROW_TEMPLATE = `
                    hover:bg-zinc-800 focus:bg-zinc-800
                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
                    cursor-pointer transition border-none appearance-none"
-            title="Change skill — Shift+1–5 also works when this segment is selected">
-        ${SKILL_OPTIONS_HTML}
-    </select>
+            title="Change skill — Shift+1–9 also works when this segment is selected"></select>
     <span class="font-mono text-xs text-zinc-400 tabular-nums">
         <input type="number" data-field="start_frame" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
         →
@@ -1055,6 +1337,26 @@ const ROW_TEMPLATE = `
     </button>
 `;
 const SUCCESS_COLOR_CLASSES = ['text-emerald-500', 'text-red-500', 'text-zinc-600'];
+
+segmentListEl.addEventListener('click', (e) => {
+    const actionButton = e.target.closest('[data-action]');
+    if (!actionButton) return;
+    if (actionButton.dataset.action === 'empty-mark-start') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.pendingStart !== null) {
+            showToast('已经有起点了，拖到终点后再按 S 完成片段', 'info');
+            return;
+        }
+        toggleSegment();
+        video.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (actionButton.dataset.action === 'empty-open-shortcuts') {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getElementById('help-overlay')?.classList.remove('hidden');
+    }
+});
 
 // Live-lookup helper so listeners survive across diff-and-patch renders
 function _segByRow(row) {
@@ -1080,6 +1382,7 @@ function _createSegmentRow(seg) {
     });
     // Change skill via dropdown
     const sel = row.querySelector('[data-action="change-skill"]');
+    syncSkillSelectOptions(sel, seg.skill_id);
     sel.addEventListener('change', (e) => {
         const s = _segByRow(row);
         if (!s || e.target.value === s.skill_id) return;
@@ -1100,11 +1403,17 @@ function _createSegmentRow(seg) {
             const val = parseInt(inp.value, 10);
             if (isNaN(val) || val < 0) { inp.value = s[field]; return; }
             const prev = s[field];
+            // Speculatively apply so we can validate against both fields, but
+            // snapshot BEFORE the mutation so undo restores cleanly. If the
+            // validation fails, pop the (now-invalid) snapshot we just pushed.
+            pushUndoSnapshot?.();
             s[field] = val;
             if (s.start_frame >= s.end_frame) {
                 showToast('起点必须早于终点', 'error');
                 s[field] = prev;
                 inp.value = prev;
+                // Roll back the snapshot we pushed — there was no real edit
+                state.undoStack?.pop();
                 return;
             }
             renderLanes();
@@ -1117,6 +1426,7 @@ function _createSegmentRow(seg) {
         e.stopPropagation();
         const s = _segByRow(row);
         if (!s) return;
+        pushUndoSnapshot?.();
         s.success = s.success === null ? true : s.success === true ? false : null;
         renderSegmentList();
         setDirty(true);
@@ -1144,10 +1454,11 @@ function _patchSegmentRow(row, seg, iouMatch) {
     row.classList.toggle('ring-1', isSelected);
     row.classList.toggle('ring-accent', isSelected);
 
-    const skill = SKILLS.find(s => s.id === seg.skill_id) || SKILLS[SKILLS.length - 1];
+    const skill = getSkillById(seg.skill_id);
     row.querySelector('.skill-dot').style.background = skill.color;
 
     const sel = row.querySelector('[data-action="change-skill"]');
+    syncSkillSelectOptions(sel, seg.skill_id);
     if (sel.value !== seg.skill_id) sel.value = seg.skill_id;
 
     const startInp = row.querySelector('input[data-field="start_frame"]');
@@ -1225,9 +1536,6 @@ function renderSegmentList() {
     });
 }
 
-// Legacy block below is now dead — left as a no-op forEach to avoid touching
-// the surrounding renderSegmentList → loadExisting wiring. Removed by the
-// fallthrough delete in the cleanup below.
 renderSegmentList();
 console.log('embodied.js: segment list ready');
 
@@ -1239,7 +1547,19 @@ const saveBtn = document.getElementById('save-btn');
 const EPISODE_ID = 'demo_episode';
 const API_BASE = 'http://127.0.0.1:8001';
 
+// In-flight guard so a manual click during a pending auto-save (or vice-versa)
+// doesn't fire two concurrent POSTs and let the wrong one win.
+let saveInFlight = false;
+
 async function saveAll({ auto = false } = {}) {
+    if (saveInFlight) {
+        // If auto fires while manual is in flight, silently skip — the manual
+        // save will land what we have. If manual fires during auto, also skip
+        // and let auto finish (manual will re-schedule via setDirty if state
+        // hasn't been cleaned yet).
+        return;
+    }
+    saveInFlight = true;
     const annotator_id = getAnnotatorId();
     const segments = state.segments.map(s => ({
         annotator_id: s.annotator_id,
@@ -1285,6 +1605,7 @@ async function saveAll({ auto = false } = {}) {
         showToast(`${auto ? '自动保存' : '保存'}失败：后端无响应 (${e.message})`, 'error');
         if (auto) dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
     } finally {
+        saveInFlight = false;
         if (!auto) {
             saveBtn.disabled = false;
             saveBtn.classList.remove('opacity-70', 'cursor-not-allowed');
@@ -1352,10 +1673,7 @@ helpOverlay.addEventListener('click', (e) => {
 // Lives in the help overlay because that's where presenters naturally look.
 const resetDemoBtn = document.getElementById('reset-demo');
 if (resetDemoBtn) {
-    resetDemoBtn.addEventListener('click', async () => {
-        const ann = localStorage.getItem('embodied.annotator_id');
-        // Best-effort cleanup on the backend (empty list = no-op file, but
-        // server still writes a file; leaving it is fine for a demo)
+    resetDemoBtn.addEventListener('click', () => {
         localStorage.removeItem('embodied.annotator_id');
         location.reload();
     });
@@ -1495,7 +1813,7 @@ document.addEventListener('keydown', (e) => {
             state.pendingStart = frameOf(video.currentTime || 0);
             btnMarkStart.classList.add('hidden');
             btnMarkEnd.classList.remove('hidden');
-            const skill = SKILLS.find(s => s.id === state.activeSkillId);
+            const skill = getSkillById(state.activeSkillId);
             segmentStatus.classList.remove('hidden');
             segmentStatus.innerHTML = `
                 <i class="fa fa-circle text-accent" style="animation: pulse 1.5s ease-in-out infinite;"></i>
