@@ -148,10 +148,29 @@
         </section>
         <section id="timeline-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
             <div class="space-y-2">
-                <!-- Segment lanes row (SVG, populated by T10) -->
+                <!-- Gold reference lane: ghosted, dashed-outline segments showing
+                     the canonical annotation for this episode. Read-only; lets the
+                     labeler see "what good looks like" while marking their own. -->
+                <div class="flex items-center gap-2 -mb-1">
+                    <span class="text-[10px] text-amber-400/70 font-mono uppercase tracking-wider flex items-center gap-1">
+                        <i class="fa fa-star text-[10px]"></i>
+                        参考标注 Gold Reference
+                    </span>
+                    <span class="text-[10px] text-zinc-600">— this is what the trained annotator produced</span>
+                </div>
+                <div class="relative" style="height: 22px;">
+                    <svg id="gold-lane" class="w-full block absolute inset-0" height="22" style="overflow:visible"
+                         role="img" aria-label="Gold-standard reference annotation for this episode"></svg>
+                </div>
+                <div class="border-b border-zinc-800 -mx-4 my-2"></div>
+
+                <!-- Segment lanes row (your annotations) -->
+                <div class="flex items-center gap-2 -mb-1">
+                    <span class="text-[10px] text-zinc-500 font-mono uppercase tracking-wider">您的标注 Your Annotation</span>
+                </div>
                 <div class="relative">
                     <svg id="timeline-lanes" class="w-full block" height="56" style="overflow:visible"
-                         role="region" aria-label="Annotation timeline. Use Q and E to jump between segments, square brackets to nudge boundaries."></svg>
+                         role="region" aria-label="Your annotation timeline. Use Q and E to jump between segments, square brackets to nudge boundaries."></svg>
                     <div id="timeline-playhead" class="absolute top-0 bottom-0 w-px bg-light pointer-events-none" style="left:0%"></div>
                 </div>
                 <!-- Thumbnail strip -->
@@ -221,10 +240,17 @@
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌫</kbd></td><td class="text-zinc-400 pl-3">删除选中片段</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Z</kbd></td><td class="text-zinc-400 pl-3">撤销上一步</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">?</kbd></td><td class="text-zinc-400 pl-3">显示此面板</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌘S</kbd></td><td class="text-zinc-400 pl-3">保存全部</td></tr>
                 </tbody>
             </table>
+            <div class="border-t border-zinc-800 mt-5 pt-4 flex items-center justify-between">
+                <span class="text-xs text-zinc-500">演示工具 Demo tools</span>
+                <button id="reset-demo" class="px-3 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 ring-1 ring-zinc-700 text-xs text-zinc-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                    <i class="fa fa-refresh mr-1.5"></i> 重置演示 Reset
+                </button>
+            </div>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=6" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=7" type="module"></script>
 </body>
 </html>

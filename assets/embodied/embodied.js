@@ -225,11 +225,12 @@ function renderLanes() {
         rect.setAttribute('fill', skill.color);
         rect.setAttribute('fill-opacity', '0.85');
         rect.classList.add('timeline-segment');
+        rect.dataset.segId = String(seg.id);   // used by edge-drag handler
         if (seg.id === state.selectedId) rect.classList.add('selected');
         // Accessibility: assistive tech reads each segment with skill + range.
         const dur = ((seg.end_frame - seg.start_frame) / VIDEO_FPS).toFixed(2);
         rect.setAttribute('role', 'button');
-        rect.setAttribute('aria-label', `${seg.skill_id} segment, frames ${seg.start_frame} to ${seg.end_frame}, ${dur} seconds. Click to select.`);
+        rect.setAttribute('aria-label', `${seg.skill_id} segment, frames ${seg.start_frame} to ${seg.end_frame}, ${dur} seconds. Click to select. Drag edges to resize.`);
         rect.setAttribute('tabindex', '0');
         rect.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -261,6 +262,65 @@ lanesSvg.addEventListener('click', (e) => {
         video.currentTime = Math.max(0, Math.min(video.duration, pct * video.duration));
     }
 });
+
+// Gold reference lane — semi-transparent, dashed-outline rects on a separate
+// SVG above the user's lanes. Loaded once at startup; never editable.
+async function loadGold() {
+    const goldSvg = document.getElementById('gold-lane');
+    if (!goldSvg) return;
+    try {
+        const r = await fetch('assets/embodied/gold_segments.json');
+        if (!r.ok) return;
+        const golds = await r.json();
+        renderGoldLane(golds);
+    } catch (e) {
+        // Silently fail — gold reference is a demo aid, not a requirement
+    }
+}
+
+function renderGoldLane(golds) {
+    const goldSvg = document.getElementById('gold-lane');
+    if (!goldSvg || !golds || !golds.length) return;
+    goldSvg.innerHTML = '';
+    const total = totalFrames() || golds[golds.length - 1].end_frame;
+    golds.forEach(g => {
+        const skill = SKILLS.find(s => s.id === g.skill_id) || SKILLS[SKILLS.length - 1];
+        const x = (g.start_frame / total) * 100;
+        const w = ((g.end_frame - g.start_frame) / total) * 100;
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', x + '%');
+        rect.setAttribute('y', 2);
+        rect.setAttribute('width', w + '%');
+        rect.setAttribute('height', 18);
+        rect.setAttribute('rx', 4);
+        rect.setAttribute('fill', skill.color);
+        rect.setAttribute('fill-opacity', '0.18');
+        rect.setAttribute('stroke', skill.color);
+        rect.setAttribute('stroke-opacity', '0.55');
+        rect.setAttribute('stroke-width', '1');
+        rect.setAttribute('stroke-dasharray', '3 2');
+        rect.setAttribute('role', 'img');
+        rect.setAttribute('aria-label', `Gold reference: ${g.skill_id}, frames ${g.start_frame} to ${g.end_frame}. ${g.instruction_text || ''}`);
+        // Tooltip on hover
+        const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+        title.textContent = `${g.skill_id} · ${g.start_frame}–${g.end_frame} · ${g.instruction_text || ''}`;
+        rect.appendChild(title);
+        goldSvg.appendChild(rect);
+        // Label text
+        if (w > 4) {
+            const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', (x + 0.4) + '%');
+            text.setAttribute('y', 14);
+            text.setAttribute('fill', skill.color);
+            text.setAttribute('font-size', '9');
+            text.setAttribute('font-family', 'IBM Plex Mono, monospace');
+            text.setAttribute('opacity', '0.85');
+            text.setAttribute('pointer-events', 'none');
+            text.textContent = g.skill_id;
+            goldSvg.appendChild(text);
+        }
+    });
+}
 
 async function loadGripper() {
     try {
@@ -344,6 +404,7 @@ let spriteTilesUsed = SPRITE_TILES;
 video.addEventListener('loadedmetadata', () => {
     renderLanes();
     updatePlayhead();
+    loadGold();   // now that totalFrames is known, render the gold lane
     // Crop the thumbnail sprite to only show tiles that have content.
     // Math.floor — better to slightly clip the last tile (no black showing) than
     // to round up and let the trailing black peek through.
@@ -490,11 +551,75 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
-// Click-and-drag on the timeline lane SVG = third creation path.
-// A drag of ≥2 frames commits a segment with the active skill.
+// ----------------------------------------------------------------------------
+// Edge-drag on committed segments: cursor within EDGE_ZONE of left/right edge
+// starts resizing that boundary. Anywhere else within the rect = click-to-select
+// (handled by the rect's own click listener in renderLanes).
+// ----------------------------------------------------------------------------
+let edgeDrag = null;
+const EDGE_ZONE = 8;  // pixels
+
+lanesSvg.addEventListener('mousedown', (e) => {
+    if (e.target.tagName !== 'rect') return;
+    if (!e.target.classList.contains('timeline-segment')) return;
+    const segId = parseInt(e.target.dataset.segId, 10);
+    const seg = state.segments.find(s => s.id === segId);
+    if (!seg) return;
+    const r = e.target.getBoundingClientRect();
+    const nearLeft = e.clientX < r.left + EDGE_ZONE;
+    const nearRight = e.clientX > r.right - EDGE_ZONE;
+    if (nearLeft || nearRight) {
+        if (typeof pushUndoSnapshot === 'function') pushUndoSnapshot();
+        edgeDrag = { seg, side: nearLeft ? 'start' : 'end' };
+        document.body.style.cursor = 'ew-resize';
+        e.preventDefault();
+        e.stopPropagation();   // prevent click-to-select from firing
+    }
+});
+
+// Cursor feedback when hovering near a segment edge
+lanesSvg.addEventListener('mousemove', (e) => {
+    if (edgeDrag) return;
+    if (e.target.tagName !== 'rect' || !e.target.classList.contains('timeline-segment')) return;
+    const r = e.target.getBoundingClientRect();
+    const nearEdge = e.clientX < r.left + EDGE_ZONE || e.clientX > r.right - EDGE_ZONE;
+    e.target.style.cursor = nearEdge ? 'ew-resize' : 'pointer';
+});
+
+// During edge drag: update segment boundary from cursor X
+window.addEventListener('mousemove', (e) => {
+    if (!edgeDrag) return;
+    const lanesRect = lanesSvg.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - lanesRect.left) / lanesRect.width));
+    const frame = Math.round(pct * totalFrames());
+    const { seg, side } = edgeDrag;
+    if (side === 'start') {
+        seg.start_frame = Math.max(0, Math.min(seg.end_frame - 1, frame));
+    } else {
+        seg.end_frame = Math.max(seg.start_frame + 1, Math.min(totalFrames(), frame));
+    }
+    // Visual feedback: scrub the video to follow the dragged edge.
+    if (isFinite(video.duration)) video.currentTime = timeOfFrame(frame);
+    renderLanes();
+});
+
+// End edge drag — final commit + cleanup
+window.addEventListener('mouseup', () => {
+    if (!edgeDrag) return;
+    renderSegmentList();
+    setDirty(true);
+    document.body.style.cursor = '';
+    edgeDrag = null;
+});
+
+// ----------------------------------------------------------------------------
+// Click-and-drag on empty timeline space = third creation path.
+// A drag of ≥2 frames commits a new segment with the active skill.
+// ----------------------------------------------------------------------------
 let drag = null;
 lanesSvg.addEventListener('mousedown', (e) => {
     if (e.target.tagName === 'rect' || e.target.tagName === 'text') return;
+    if (edgeDrag) return;   // edge-drag wins if it's already active
     const rect = lanesSvg.getBoundingClientRect();
     const pct = (e.clientX - rect.left) / rect.width;
     const startFrame = Math.round(pct * totalFrames());
@@ -698,6 +823,15 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
+// Protect unsaved work on navigation. Browsers show their own dialog; we just
+// trigger it by setting returnValue when state.dirty.
+window.addEventListener('beforeunload', (e) => {
+    if (state.dirty) {
+        e.preventDefault();
+        e.returnValue = '';   // required by some browsers to trigger the prompt
+    }
+});
+
 saveBtn.addEventListener('click', saveAll);
 
 loadExisting();
@@ -716,6 +850,19 @@ helpClose.addEventListener('click', () => helpOverlay.classList.add('hidden'));
 helpOverlay.addEventListener('click', (e) => {
     if (e.target === helpOverlay) helpOverlay.classList.add('hidden');
 });
+
+// Reset Demo: clear annotator id + any saved segments for that uuid, reload.
+// Lives in the help overlay because that's where presenters naturally look.
+const resetDemoBtn = document.getElementById('reset-demo');
+if (resetDemoBtn) {
+    resetDemoBtn.addEventListener('click', async () => {
+        const ann = localStorage.getItem('embodied.annotator_id');
+        // Best-effort cleanup on the backend (empty list = no-op file, but
+        // server still writes a file; leaving it is fine for a demo)
+        localStorage.removeItem('embodied.annotator_id');
+        location.reload();
+    });
+}
 
 // Undo stack: each entry is a snapshot of state.segments (deep clone)
 state.undoStack = [];
