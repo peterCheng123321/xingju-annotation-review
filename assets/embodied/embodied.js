@@ -664,6 +664,8 @@ function renderLanes() {
             rect.setAttribute('rx', 4);
             rect.setAttribute('fill-opacity', '0.85');
             rect.classList.add('timeline-segment');
+            rect.classList.add('just-created');
+            rect.addEventListener('animationend', () => rect.classList.remove('just-created'), { once: true });
             rect.dataset.segId = String(seg.id);
             rect.setAttribute('role', 'button');
             rect.setAttribute('tabindex', '0');
@@ -1056,7 +1058,11 @@ const DIRTY_BADGE_DEFAULT_HTML = dirtyBadge.innerHTML;
 function setDirty(d) {
     state.dirty = d;
     if (d) {
+        // If a "Saved" flash is still running, cancel it so we don't get a
+        // delayed green→hidden overwrite of our fresh amber "Unsaved" badge.
+        if (saveFlashTimer) { clearTimeout(saveFlashTimer); saveFlashTimer = null; }
         dirtyBadge.classList.remove('hidden');
+        dirtyBadge.classList.remove('dirty-badge-saved');
         dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
         saveHint.classList.remove('hidden');
         scheduleAutoSave();
@@ -1065,6 +1071,34 @@ function setDirty(d) {
         saveHint.classList.add('hidden');
         if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
     }
+}
+
+// === Save-success pulse ===
+// On a successful save (manual or auto), morph the amber "Unsaved" badge into
+// a green "Saved" check for ~1.2s then hide. Replaces the previous silent
+// disappear so the labeler gets positive confirmation that their work landed.
+// Sequence: setDirty(false) hides the badge silently; flashSaveSuccess() then
+// re-shows it briefly in the success state. The .dirty-badge-saved CSS class
+// overrides the Tailwind amber utilities baked into the element.
+let saveFlashTimer = null;
+function flashSaveSuccess() {
+    // Cancel any in-flight flash (e.g. user spams save) so we restart cleanly.
+    if (saveFlashTimer) { clearTimeout(saveFlashTimer); saveFlashTimer = null; }
+    dirtyBadge.classList.remove('hidden');
+    dirtyBadge.classList.add('dirty-badge-saved');
+    dirtyBadge.innerHTML = `
+        <span class="dirty-badge-saved-dot"></span>
+        <i class="fa fa-check"></i>
+        已保存 Saved
+    `;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const holdMs = reduced ? 700 : 1200;
+    saveFlashTimer = setTimeout(() => {
+        saveFlashTimer = null;
+        dirtyBadge.classList.add('hidden');
+        dirtyBadge.classList.remove('dirty-badge-saved');
+        dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
+    }, holdMs);
 }
 
 // Debounced auto-save: every mutation calls setDirty(true) which schedules
@@ -1599,8 +1633,11 @@ async function saveAll({ auto = false } = {}) {
         if (!auto) {
             showToast(`已保存 ${data.written} 个片段`, 'success');
         }
-        // setDirty(false) hides the badge + clears the auto-save timer
+        // setDirty(false) hides the badge + clears the auto-save timer;
+        // flashSaveSuccess() then re-shows it briefly in the green success
+        // state so the labeler gets visible confirmation (auto + manual).
         setDirty(false);
+        flashSaveSuccess();
     } catch (e) {
         showToast(`${auto ? '自动保存' : '保存'}失败：后端无响应 (${e.message})`, 'error');
         if (auto) dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;

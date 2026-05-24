@@ -28,128 +28,175 @@
             },
         };
     </script>
-    <link rel="stylesheet" href="assets/embodied/embodied.css">
+    <link rel="stylesheet" href="assets/embodied/embodied.css?v=23">
 </head>
-<body class="bg-dark text-light font-sans antialiased min-h-screen">
-    <header class="border-b border-zinc-800 px-6 py-3 flex items-center gap-4">
-        <a href="index.html" class="text-zinc-400 hover:text-light transition">
-            <i class="fa fa-arrow-left mr-1"></i> 返回
-        </a>
-        <h1 class="text-lg font-medium">嵌入式 AI 标注</h1>
-        <span id="task-title" class="hidden sm:flex items-center gap-2 text-sm">
-            <i class="fa fa-bullseye text-accent text-xs"></i>
-            <span id="task-text" class="text-light">Loading task…</span>
-            <span id="task-text-zh" class="text-zinc-500 font-light">·</span>
-        </span>
-        <span class="text-zinc-600 font-mono text-xs mr-3 hidden md:inline">
-            <span id="dataset-label">lerobot/droid_100 · ep 0 · ext_left</span>
-        </span>
-        <button id="help-btn"
-                class="ml-auto w-9 h-9 flex items-center justify-center rounded-md text-zinc-400 hover:text-light hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-dark transition"
-                title="键盘快捷键 (?)">
-            <i class="fa fa-keyboard-o"></i>
-        </button>
+<body class="embodied-page font-sans antialiased min-h-screen">
+    <header class="app-header embodied-app-header">
+        <div class="embodied-header-inner">
+            <div class="embodied-brand-lockup">
+                <a href="index.html#annotation" class="embodied-back-link" aria-label="返回标注工作台">
+                    <i class="fa fa-arrow-left"></i>
+                    <span>返回工作台</span>
+                </a>
+                <div class="embodied-brand-divider" aria-hidden="true"></div>
+                <svg class="brand-logo-svg" viewBox="0 0 48 48" role="img" aria-label="星聚平台标识" focusable="false">
+                    <defs>
+                        <linearGradient id="embodiedBrandLogoGlow" x1="8" y1="6" x2="40" y2="42" gradientUnits="userSpaceOnUse">
+                            <stop class="brand-logo-glow-stop brand-logo-glow-stop--inner" stop-color="#0d4f4a" stop-opacity="0.18" />
+                            <stop class="brand-logo-glow-stop brand-logo-glow-stop--outer" offset="1" stop-color="#0d4f4a" stop-opacity="0.04" />
+                        </linearGradient>
+                    </defs>
+                    <path d="M24 3.5 41.8 13.8v20.4L24 44.5 6.2 34.2V13.8L24 3.5Z" fill="url(#embodiedBrandLogoGlow)" />
+                    <path class="brand-logo-line" d="M14.5 29.5 23.8 13.5 33.5 29.5 14.5 29.5Z" fill="none" stroke-width="2.8" stroke-linejoin="round" />
+                    <path class="brand-logo-line" d="M23.8 13.5v23" fill="none" stroke-width="2.8" stroke-linecap="round" />
+                    <circle class="brand-logo-core" cx="23.8" cy="13.5" r="4.2" />
+                    <circle class="brand-logo-node" cx="14.5" cy="29.5" r="4" fill="#ffffff" stroke-width="2.8" />
+                    <circle class="brand-logo-node" cx="33.5" cy="29.5" r="4" fill="#ffffff" stroke-width="2.8" />
+                    <circle class="brand-logo-core" cx="23.8" cy="36.5" r="4.2" />
+                </svg>
+                <div class="min-w-0">
+                    <h1 class="embodied-page-title">嵌入式 AI 标注</h1>
+                    <div id="task-title" class="embodied-task-line">
+                        <i class="fa fa-bullseye"></i>
+                        <span id="task-text">Loading task...</span>
+                        <span id="task-text-zh">·</span>
+                    </div>
+                </div>
+            </div>
+            <div class="embodied-header-actions">
+                <span id="dataset-label" class="embodied-dataset-chip">lerobot/droid_100 · ep 0 · ext_left</span>
+                <button id="help-btn"
+                        class="embodied-icon-button"
+                        title="键盘快捷键 (?)"
+                        aria-label="打开键盘快捷键">
+                    <i class="fa fa-keyboard-o"></i>
+                </button>
+            </div>
+        </div>
     </header>
 
-    <div class="bg-zinc-900/40 border-b border-zinc-800 px-6 py-2 text-xs text-zinc-400 font-mono">
-        提示：点击视频播放/暂停 ·
-        按 <kbd class="bg-zinc-800 px-1.5 py-0.5 rounded text-light">1–5</kbd> 选择技能 ·
-        按 <kbd class="bg-zinc-800 px-1.5 py-0.5 rounded text-light">S</kbd> 标记片段起点和终点 ·
-        按 <kbd class="bg-zinc-800 px-1.5 py-0.5 rounded text-light">?</kbd> 查看全部快捷键 ·
-        <span class="text-emerald-400/80">自动保存 Auto-save 开</span>
+    <div class="embodied-helpbar">
+        <span class="embodied-helpbar-title">操作提示</span>
+        <span>点击视频播放/暂停</span>
+        <span>按 <kbd>1-9</kbd> 选择技能</span>
+        <span>按 <kbd>S</kbd> 标记起点和终点</span>
+        <span>按 <kbd>?</kbd> 查看快捷键</span>
+        <span class="embodied-autosave-indicator">自动保存已开启</span>
     </div>
 
-    <main class="max-w-[1440px] mx-auto p-6 space-y-4">
-        <section id="video-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
-            <div class="relative flex justify-center">
+    <main class="embodied-main">
+        <section id="video-section" class="embodied-card embodied-video-card">
+            <div id="video-frame" class="relative flex justify-center embodied-video-frame" data-player-state="loading">
                 <video id="video" preload="auto"
                        class="video-crisp rounded bg-black object-contain cursor-pointer"
                        style="height: min(54vh, 460px); width: auto; max-width: 100%; aspect-ratio: 16/9;"
+                       data-video-src="assets/embodied/demo_episode.mp4"
+                       aria-label="嵌入式 AI 标注演示视频"
                        playsinline>
                     <source src="assets/embodied/demo_episode.mp4" type="video/mp4">
                 </video>
-                <div id="video-error" class="hidden absolute inset-0 flex items-center justify-center
-                     bg-zinc-950 rounded text-zinc-500">
-                    <i class="fa fa-exclamation-triangle mr-2"></i> 视频加载失败
+                <div id="video-loading" class="embodied-video-state embodied-video-loading">
+                    <span class="embodied-video-spinner" aria-hidden="true"></span>
+                    <span>正在载入视频</span>
+                </div>
+                <div id="video-error" class="embodied-video-state embodied-video-error hidden" role="alert">
+                    <div>
+                        <strong><i class="fa fa-exclamation-triangle mr-2"></i>视频加载失败</strong>
+                        <p id="video-error-message">无法读取当前视频源，请检查本地素材或重新加载。</p>
+                        <button id="video-retry" type="button">
+                            <i class="fa fa-refresh"></i>
+                            重新加载视频
+                        </button>
+                    </div>
+                </div>
+                <div class="embodied-video-meta" aria-live="polite">
+                    <span>视频源</span>
+                    <strong id="video-source-status">demo_episode.mp4</strong>
                 </div>
             </div>
-            <div class="mt-4 flex items-center gap-3 flex-wrap">
-                <!-- Primary play / pause -->
-                <button id="btn-play"
-                        class="w-11 h-11 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white flex items-center justify-center transition shadow-lg shadow-accent/20"
-                        title="Space  ·  播放 / 暂停">
-                    <i class="fa fa-play text-base pl-0.5"></i>
-                </button>
+            <div class="embodied-controls">
+                <div class="embodied-primary-controls">
+                    <!-- Primary play / pause -->
+                    <button id="btn-play"
+                            class="w-11 h-11 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white flex items-center justify-center transition shadow-lg shadow-accent/20"
+                            title="Space  ·  播放 / 暂停">
+                        <i class="fa fa-play text-base pl-0.5"></i>
+                    </button>
 
-                <!-- Grouped frame-step buttons (–10 / –1 │ +1 / +10) -->
-                <div class="flex items-stretch bg-zinc-800/70 rounded-md overflow-hidden ring-1 ring-zinc-700 divide-x divide-zinc-700">
-                    <button id="btn-back-10" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title="Shift+,  ·  back 10 frames">
-                        <i class="fa fa-angle-double-left mr-1 text-zinc-500"></i>10
-                    </button>
-                    <button id="btn-back-1" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title=",  ·  back 1 frame">
-                        <i class="fa fa-angle-left mr-1 text-zinc-500"></i>1
-                    </button>
-                    <button id="btn-fwd-1" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title=".  ·  forward 1 frame">
-                        1<i class="fa fa-angle-right ml-1 text-zinc-500"></i>
-                    </button>
-                    <button id="btn-fwd-10" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title="Shift+.  ·  forward 10 frames">
-                        10<i class="fa fa-angle-double-right ml-1 text-zinc-500"></i>
-                    </button>
+                    <!-- Time readout: current / total, current is light, total is muted -->
+                    <div class="embodied-time-readout">
+                        <span id="time-current" class="text-light text-base">00:00.000</span>
+                        <span class="text-zinc-700 text-base">/</span>
+                        <span id="time-total" class="text-zinc-500 text-sm">--:--.---</span>
+                    </div>
+
+                    <div class="embodied-marker-actions">
+                        <!-- Mark Start / Mark End: primary inline action, pushed right -->
+                        <button id="btn-mark-start"
+                                class="ml-auto px-4 py-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 ring-1 ring-zinc-700 text-sm font-medium flex items-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
+                                title="S  ·  open segment at playhead">
+                            <i class="fa fa-circle text-accent"></i>
+                            <span>标记起点 Mark start</span>
+                            <kbd class="ml-1 px-1.5 py-0.5 bg-zinc-900 ring-1 ring-zinc-700 rounded text-xs text-zinc-400">S</kbd>
+                        </button>
+                        <button id="btn-mark-end"
+                                class="hidden ml-auto px-4 py-2.5 rounded-md bg-accent hover:bg-accent/90 ring-1 ring-accent text-sm font-medium text-white flex items-center gap-2 shadow-lg shadow-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
+                                title="S  ·  close segment at playhead">
+                            <i class="fa fa-stop"></i>
+                            <span>标记终点 Mark end</span>
+                            <kbd class="ml-1 px-1.5 py-0.5 bg-white/15 ring-1 ring-white/20 rounded text-xs text-white">S</kbd>
+                        </button>
+                    </div>
                 </div>
 
-                <!-- Time readout: current / total, current is light, total is muted -->
-                <div class="font-mono tabular-nums flex items-baseline gap-1.5 ml-1">
-                    <span id="time-current" class="text-light text-base">00:00.000</span>
-                    <span class="text-zinc-700 text-base">/</span>
-                    <span id="time-total" class="text-zinc-500 text-sm">--:--.---</span>
+                <div class="embodied-secondary-controls">
+                    <!-- Grouped frame-step buttons (–10 / –1 │ +1 / +10) -->
+                    <div class="embodied-frame-stepper">
+                        <button id="btn-back-10" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title="Shift+,  ·  back 10 frames">
+                            <i class="fa fa-angle-double-left mr-1 text-zinc-500"></i>10
+                        </button>
+                        <button id="btn-back-1" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title=",  ·  back 1 frame">
+                            <i class="fa fa-angle-left mr-1 text-zinc-500"></i>1
+                        </button>
+                        <button id="btn-fwd-1" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title=".  ·  forward 1 frame">
+                            1<i class="fa fa-angle-right ml-1 text-zinc-500"></i>
+                        </button>
+                        <button id="btn-fwd-10" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title="Shift+.  ·  forward 10 frames">
+                            10<i class="fa fa-angle-double-right ml-1 text-zinc-500"></i>
+                        </button>
+                    </div>
+
+                    <!-- Frame counter chip -->
+                    <div class="embodied-frame-chip">
+                        <span class="text-zinc-500 uppercase tracking-wider mr-1.5">frame</span>
+                        <span id="frame-current" class="text-light">0</span>
+                        <span class="text-zinc-700 mx-1">/</span>
+                        <span id="frame-total" class="text-zinc-500">?</span>
+                    </div>
+
+                    <!-- Playback speed -->
+                    <select id="playback-rate"
+                            class="skill-select bg-zinc-800/70 ring-1 ring-zinc-700 text-zinc-300 text-xs font-mono px-2 py-2 rounded-md
+                                   hover:bg-zinc-700 cursor-pointer transition border-none appearance-none
+                                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            title="Playback speed (also driven by J/L multi-tap)">
+                        <option value="0.1">0.1×</option>
+                        <option value="0.25">0.25×</option>
+                        <option value="0.5">0.5×</option>
+                        <option value="1" selected>1×</option>
+                        <option value="1.5">1.5×</option>
+                        <option value="2">2×</option>
+                    </select>
+
+                    <!-- Loop selected segment toggle -->
+                    <button id="btn-loop"
+                            class="px-3 py-2 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 text-zinc-400 hover:text-light hover:bg-zinc-700 transition text-xs font-mono flex items-center gap-1.5
+                                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            title="L  ·  Loop selected segment">
+                        <i class="fa fa-repeat"></i>
+                        <span class="hidden sm:inline">Loop</span>
+                    </button>
                 </div>
-
-                <!-- Frame counter chip -->
-                <div class="px-3 py-2 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 font-mono text-xs tabular-nums whitespace-nowrap">
-                    <span class="text-zinc-500 uppercase tracking-wider mr-1.5">frame</span>
-                    <span id="frame-current" class="text-light">0</span>
-                    <span class="text-zinc-700 mx-1">/</span>
-                    <span id="frame-total" class="text-zinc-500">?</span>
-                </div>
-
-                <!-- Playback speed -->
-                <select id="playback-rate"
-                        class="skill-select bg-zinc-800/70 ring-1 ring-zinc-700 text-zinc-300 text-xs font-mono px-2 py-2 rounded-md
-                               hover:bg-zinc-700 cursor-pointer transition border-none appearance-none
-                               focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        title="Playback speed (also driven by J/L multi-tap)">
-                    <option value="0.1">0.1×</option>
-                    <option value="0.25">0.25×</option>
-                    <option value="0.5">0.5×</option>
-                    <option value="1" selected>1×</option>
-                    <option value="1.5">1.5×</option>
-                    <option value="2">2×</option>
-                </select>
-
-                <!-- Loop selected segment toggle -->
-                <button id="btn-loop"
-                        class="px-3 py-2 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 text-zinc-400 hover:text-light hover:bg-zinc-700 transition text-xs font-mono flex items-center gap-1.5
-                               focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        title="L  ·  Loop selected segment">
-                    <i class="fa fa-repeat"></i>
-                    <span class="hidden sm:inline">Loop</span>
-                </button>
-
-                <!-- Mark Start / Mark End: primary inline action, pushed right -->
-                <button id="btn-mark-start"
-                        class="ml-auto px-4 py-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 ring-1 ring-zinc-700 text-sm font-medium flex items-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
-                        title="S  ·  open segment at playhead">
-                    <i class="fa fa-circle text-accent"></i>
-                    <span>标记起点 Mark start</span>
-                    <kbd class="ml-1 px-1.5 py-0.5 bg-zinc-900 ring-1 ring-zinc-700 rounded text-xs text-zinc-400">S</kbd>
-                </button>
-                <button id="btn-mark-end"
-                        class="hidden ml-auto px-4 py-2.5 rounded-md bg-accent hover:bg-accent/90 ring-1 ring-accent text-sm font-medium text-white flex items-center gap-2 shadow-lg shadow-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
-                        title="S  ·  close segment at playhead">
-                    <i class="fa fa-stop"></i>
-                    <span>标记终点 Mark end</span>
-                    <kbd class="ml-1 px-1.5 py-0.5 bg-white/15 ring-1 ring-white/20 rounded text-xs text-white">S</kbd>
-                </button>
             </div>
 
             <!-- In-progress segment status banner — slim, animated-in only when active -->
@@ -172,53 +219,83 @@
                 </div>
             </div>
         </section>
-        <section id="palette-section" class="bg-zinc-900/95 backdrop-blur rounded-lg ring-1 ring-zinc-800 p-3 sticky top-0 z-30">
+        <section id="palette-section" class="embodied-card embodied-palette-card">
+            <div class="embodied-panel-heading embodied-palette-heading">
+                <div>
+                    <span>技能标签</span>
+                    <small id="label-schema-description">按任务选择可用动作标签</small>
+                </div>
+                <label class="embodied-schema-field">
+                    <span>标签集</span>
+                    <select id="label-schema-select" aria-label="选择标签集"></select>
+                </label>
+            </div>
             <div id="palette" class="flex items-center gap-2 flex-wrap" role="radiogroup" aria-label="技能标签">
                 <!-- pills inserted by JS -->
             </div>
         </section>
-        <section id="timeline-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
-            <div class="space-y-2">
-                <!-- Gold reference lane: ghosted, dashed-outline segments showing
-                     the canonical annotation for this episode. Read-only; lets the
-                     labeler see "what good looks like" while marking their own. -->
-                <div class="flex items-center gap-2 -mb-1">
-                    <span class="text-[10px] text-amber-400/70 font-mono uppercase tracking-wider flex items-center gap-1">
-                        <i class="fa fa-star text-[10px]"></i>
-                        参考标注 Gold Reference
-                    </span>
-                    <span class="text-[10px] text-zinc-600">— this is what the trained annotator produced</span>
+        <section id="timeline-section" class="embodied-card embodied-timeline-card">
+            <div class="embodied-panel-heading">
+                <span>时间轴校对</span>
+                <small>对齐参考片段、缩略图和夹爪信号</small>
+            </div>
+            <div class="timeline-review-shell">
+                <div class="timeline-legend" aria-label="时间轴图例">
+                    <span><i class="fa fa-star"></i> 参考片段</span>
+                    <span><i class="fa fa-pencil"></i> 你的标注</span>
+                    <span><i class="fa fa-film"></i> 缩略图</span>
+                    <span><i class="fa fa-line-chart"></i> 夹爪信号</span>
                 </div>
-                <div class="relative" style="height: 22px;">
-                    <svg id="gold-lane" class="w-full block absolute inset-0" height="22" style="overflow:visible"
-                         role="img" aria-label="Gold-standard reference annotation for this episode"></svg>
-                </div>
-                <div class="border-b border-zinc-800 -mx-4 my-2"></div>
-
-                <!-- Segment lanes row (your annotations) -->
-                <div class="flex items-center gap-2 -mb-1">
-                    <span class="text-[10px] text-zinc-500 font-mono uppercase tracking-wider">您的标注 Your Annotation</span>
-                </div>
-                <div class="relative">
-                    <svg id="timeline-lanes" class="w-full block" height="56" style="overflow:visible"
-                         role="region" aria-label="Your annotation timeline. Use Q and E to jump between segments, square brackets to nudge boundaries."></svg>
-                    <div id="timeline-playhead" class="absolute top-0 bottom-0 w-px bg-light pointer-events-none" style="left:0%"></div>
-                </div>
-                <!-- Thumbnail strip -->
-                <div id="thumb-strip" class="w-full h-9 bg-zinc-800 rounded overflow-hidden"
-                     style="background-image: url('assets/embodied/sprite.png');
-                            background-repeat: no-repeat;
-                            background-size: 100% 100%;"></div>
-                <!-- Gripper plot row -->
-                <div class="relative">
-                    <svg id="gripper-plot" class="w-full block" height="32" style="overflow:visible"></svg>
-                    <div id="gripper-error" class="hidden absolute inset-0 flex items-center justify-center text-zinc-600 text-xs">
-                        Gripper proprio unavailable
+                <div class="timeline-track-stack">
+                    <div class="timeline-track-row">
+                        <div class="timeline-track-label">
+                            <span>参考标注</span>
+                            <small>训练样例，不可编辑</small>
+                        </div>
+                        <div class="timeline-track-body timeline-reference-track">
+                            <svg id="gold-lane" class="w-full block" height="32" style="overflow:visible"
+                                 role="img" aria-label="本集参考动作片段"></svg>
+                        </div>
+                    </div>
+                    <div class="timeline-track-row">
+                        <div class="timeline-track-label">
+                            <span>你的标注</span>
+                            <small>S 标记，可拖拽边界</small>
+                        </div>
+                        <div class="timeline-track-body timeline-user-track">
+                            <svg id="timeline-lanes" class="w-full block" height="64" style="overflow:visible"
+                                 role="region" aria-label="你的动作片段时间轴。使用 Q 和 E 跳转片段，使用方括号微调边界。"></svg>
+                            <div id="timeline-playhead" class="absolute top-0 bottom-0 w-px bg-light pointer-events-none" style="left:0%"></div>
+                        </div>
+                    </div>
+                    <div class="timeline-track-row">
+                        <div class="timeline-track-label">
+                            <span>视频缩略图</span>
+                            <small>快速定位动作变化</small>
+                        </div>
+                        <div class="timeline-track-body">
+                            <div id="thumb-strip" class="w-full h-9 bg-zinc-800 rounded overflow-hidden"
+                                 style="background-image: url('assets/embodied/sprite.png');
+                                        background-repeat: no-repeat;
+                                        background-size: 100% 100%;"></div>
+                        </div>
+                    </div>
+                    <div class="timeline-track-row">
+                        <div class="timeline-track-label">
+                            <span>夹爪信号</span>
+                            <small>辅助判断抓取/放置</small>
+                        </div>
+                        <div class="timeline-track-body timeline-gripper-track">
+                            <svg id="gripper-plot" class="w-full block" height="36" style="overflow:visible"></svg>
+                            <div id="gripper-error" class="hidden absolute inset-0 flex items-center justify-center text-zinc-600 text-xs">
+                                未读取到夹爪信号
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
         </section>
-        <section id="segments-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
+        <section id="segments-section" class="embodied-card embodied-segments-card">
             <div class="flex items-center justify-between mb-3 gap-3 flex-wrap">
                 <h2 class="text-sm font-medium text-zinc-400 flex-shrink-0">已标注片段 <span id="seg-count" class="font-mono text-zinc-500">(0)</span></h2>
                 <div id="iou-summary" class="hidden flex items-center gap-2 font-mono text-xs">
@@ -230,19 +307,36 @@
                 </span>
             </div>
             <div id="segment-list" class="space-y-1">
-                <div class="empty-state flex flex-col items-center justify-center py-8 text-zinc-500">
-                    <div class="w-12 h-12 mb-3 rounded-full bg-zinc-800/60 ring-1 ring-zinc-700 flex items-center justify-center text-zinc-600">
-                        <i class="fa fa-pencil-square-o text-xl"></i>
+                <div class="embodied-empty-segments empty-state">
+                    <div class="embodied-empty-summary">
+                        <div class="embodied-empty-icon" aria-hidden="true">
+                            <i class="fa fa-pencil-square-o"></i>
+                        </div>
+                        <div>
+                            <p class="embodied-empty-eyebrow">当前清单为空</p>
+                            <h3>从第一个动作片段开始</h3>
+                            <p>选好技能后，在视频里标记动作开始和结束，片段会自动出现在这里供复核。</p>
+                        </div>
                     </div>
-                    <p class="text-sm">还没有片段</p>
-                    <p class="text-xs text-zinc-600 mt-1">
-                        按 <kbd class="px-1.5 py-0.5 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd>
-                        在视频上标记起点和终点
-                    </p>
+                    <div class="embodied-empty-steps" aria-label="标注步骤">
+                        <span><strong>1</strong> 选技能</span>
+                        <span><strong>2</strong> 标起点</span>
+                        <span><strong>3</strong> 标终点并复核</span>
+                    </div>
+                    <div class="embodied-empty-buttons">
+                        <button type="button" class="embodied-empty-action" data-action="empty-mark-start">
+                            <i class="fa fa-circle"></i>
+                            从当前帧开始标记
+                        </button>
+                        <button type="button" class="embodied-empty-secondary" data-action="empty-open-shortcuts">
+                            <i class="fa fa-keyboard-o"></i>
+                            查看快捷键
+                        </button>
+                    </div>
                 </div>
             </div>
         </section>
-        <div class="flex justify-end items-center gap-3">
+        <div class="embodied-savebar">
             <span id="save-hint" class="text-xs text-zinc-500 font-mono hidden">
                 <kbd class="px-1.5 py-0.5 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-400">⌘S</kbd>
                 保存
@@ -256,11 +350,11 @@
 
     <div id="toast-container" class="fixed top-4 right-4 space-y-2 z-50"></div>
 
-    <div id="help-overlay" class="hidden fixed inset-0 bg-black/70 z-40 flex items-center justify-center">
-        <div class="bg-zinc-900 rounded-lg ring-1 ring-zinc-700 p-6 max-w-md w-full">
+    <div id="help-overlay" class="hidden fixed inset-0 bg-black/35 z-40 flex items-center justify-center">
+        <div class="embodied-shortcut-panel">
             <div class="flex items-center justify-between mb-4">
                 <h2 class="text-lg font-medium">键盘快捷键</h2>
-                <button id="help-close" class="text-zinc-400 hover:text-light"><i class="fa fa-times"></i></button>
+                <button id="help-close" class="embodied-icon-button"><i class="fa fa-times"></i></button>
             </div>
             <table class="w-full text-sm">
                 <tbody>
@@ -272,8 +366,8 @@
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">I O</kbd></td><td class="text-zinc-400 pl-3">Mark in / Mark out (additive to S)</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">, .</kbd></td><td class="text-zinc-400 pl-3">±1 帧</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⇧, ⇧.</kbd></td><td class="text-zinc-400 pl-3">±10 帧</td></tr>
-                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">1–5</kbd></td><td class="text-zinc-400 pl-3">激活技能标签</td></tr>
-                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⇧ 1–5</kbd></td><td class="text-zinc-400 pl-3">更改选中片段的技能 (Change skill of selected segment)</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">1–9</kbd></td><td class="text-zinc-400 pl-3">激活技能标签</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⇧ 1–9</kbd></td><td class="text-zinc-400 pl-3">更改选中片段的技能 (Change skill of selected segment)</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Q E</kbd></td><td class="text-zinc-400 pl-3">跳转到上 / 下一个片段</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">[ ]</kbd></td><td class="text-zinc-400 pl-3">微调选中片段的边界 ±1 帧</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌫</kbd></td><td class="text-zinc-400 pl-3">删除选中片段</td></tr>
@@ -292,6 +386,6 @@
             </div>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=16" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=19" type="module"></script>
 </body>
 </html>
