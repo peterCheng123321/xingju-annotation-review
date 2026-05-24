@@ -53,13 +53,15 @@ function stepFrame(delta) {
     }
 }
 
+// Route togglePlay through the JKL state machine so Space / play-button / video-click
+// keep the J/K/L mode and the dropdown in sync.
 function togglePlay() {
-    if (video.paused) {
-        video.play();
-        btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>';
+    if (video.paused || (typeof jklState !== 'undefined' && jklState.mode === 'rev')) {
+        if (typeof jklL === 'function') jklL();
+        else { video.play(); btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>'; }
     } else {
-        video.pause();
-        btnPlay.innerHTML = '<i class="fa fa-play text-base pl-0.5"></i>';
+        if (typeof jklK === 'function') jklK();
+        else { video.pause(); btnPlay.innerHTML = '<i class="fa fa-play text-base pl-0.5"></i>'; }
     }
 }
 
@@ -78,10 +80,92 @@ btnFwd1.addEventListener('click', () => stepFrame(1));
 btnFwd10.addEventListener('click', () => stepFrame(10));
 
 // ----------------------------------------------------------------------------
+// JKL continuous shuttle — the 30-year industry-standard video-editor rhythm.
+// J = reverse-play, K = pause, L = forward-play. Multi-tap within JKL_MULTITAP_MS
+// accelerates (1× → 2× → 4× → 8×). Reverse uses rAF since HTML5 <video>
+// doesn't support native negative playbackRate in Chromium.
+// ----------------------------------------------------------------------------
+const JKL_MULTITAP_MS = 400;
+const JKL_MAX_RATE = 8;
+const jklState = { mode: 'paused', rate: 1, lastTapTime: 0 };
+let reverseRafId = null;
+let reverseLastT = 0;
+
+function jklStopReverse() {
+    if (reverseRafId !== null) {
+        cancelAnimationFrame(reverseRafId);
+        reverseRafId = null;
+    }
+}
+function jklStartReverse(rate) {
+    jklStopReverse();
+    reverseLastT = performance.now();
+    const tick = (now) => {
+        if (jklState.mode !== 'rev') { jklStopReverse(); return; }
+        const dt = (now - reverseLastT) / 1000;
+        reverseLastT = now;
+        const newTime = (video.currentTime || 0) - dt * rate;
+        if (newTime <= 0) {
+            video.currentTime = 0;
+            jklK();   // stop at start
+            return;
+        }
+        video.currentTime = newTime;
+        reverseRafId = requestAnimationFrame(tick);
+    };
+    reverseRafId = requestAnimationFrame(tick);
+}
+
+function jklK() {
+    jklState.mode = 'paused';
+    jklState.rate = 1;
+    jklStopReverse();
+    video.playbackRate = 1;
+    if (!video.paused) video.pause();
+    // Sync the playback-rate dropdown to 1× when JKL pauses
+    if (playbackRateEl) playbackRateEl.value = '1';
+    btnPlay.innerHTML = '<i class="fa fa-play text-base pl-0.5"></i>';
+}
+function jklL() {
+    const now = performance.now();
+    if (jklState.mode === 'fwd' && (now - jklState.lastTapTime) < JKL_MULTITAP_MS) {
+        jklState.rate = Math.min(JKL_MAX_RATE, jklState.rate * 2);
+    } else {
+        jklState.rate = 1;
+    }
+    jklState.mode = 'fwd';
+    jklState.lastTapTime = now;
+    jklStopReverse();
+    video.playbackRate = jklState.rate;
+    if (video.paused) video.play();
+    if (playbackRateEl && jklState.rate <= 2) playbackRateEl.value = String(jklState.rate);
+    btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>';
+    if (jklState.rate > 1) showToast(`▶ ${jklState.rate}×`, 'info');
+}
+function jklJ() {
+    const now = performance.now();
+    if (jklState.mode === 'rev' && (now - jklState.lastTapTime) < JKL_MULTITAP_MS) {
+        jklState.rate = Math.min(JKL_MAX_RATE, jklState.rate * 2);
+    } else {
+        jklState.rate = 1;
+    }
+    jklState.mode = 'rev';
+    jklState.lastTapTime = now;
+    video.pause();
+    jklStartReverse(jklState.rate);
+    btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>';
+    showToast(`◀ ${jklState.rate}×`, 'info');
+}
+
+// ----------------------------------------------------------------------------
 // Playback speed + loop-selected-segment — boundary-verification tools
 // ----------------------------------------------------------------------------
 const playbackRateEl = document.getElementById('playback-rate');
 playbackRateEl.addEventListener('change', () => {
+    // Manually changing the rate exits any J-reverse shuttle and resets to forward
+    jklStopReverse();
+    jklState.mode = 'paused';
+    jklState.rate = 1;
     video.playbackRate = parseFloat(playbackRateEl.value);
 });
 
@@ -122,12 +206,16 @@ video.addEventListener('timeupdate', () => {
 
 // Click + drag the scrub bar to seek. Drag listens at the window level so the
 // user can drag past the bar's left/right edges without losing the gesture.
+// Quantize to the nearest integer frame so the playhead snaps where the user
+// expects (research E.12: continuous-time scrub previously left the playhead
+// up to half a frame off the cursor's visual position).
 let scrubDragging = false;
 function seekFromScrub(clientX) {
     const rect = scrubBar.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     if (isFinite(video.duration)) {
-        video.currentTime = pct * video.duration;
+        const frame = Math.round(pct * (video.duration * VIDEO_FPS));
+        video.currentTime = timeOfFrame(frame);
     }
 }
 scrubBar.addEventListener('mousedown', (e) => {
@@ -766,12 +854,16 @@ function commitSegment(start, end, skillId) {
     renderPendingGhost();   // clear the ghost overlay
     if (typeof renderSegmentList === 'function') renderSegmentList();
     if (typeof setDirty === 'function') setDirty(true);
-    // Quality-of-life: jump playhead to end+1 so the next segment can start
-    // immediately. Saves the labeler one manual scrub between back-to-back
-    // segments — the dominant pattern when labeling a full trajectory.
-    const next = Math.min(totalFrames(), end + 1);
-    if (isFinite(video.duration)) video.currentTime = timeOfFrame(next);
-    showToast(`Added ${skillId} [${start}, ${end})`, 'success');
+    // Auto-loop the just-created segment so the labeler can QA the boundaries
+    // immediately (research E.2 — Labelbox community pattern, "watch in a
+    // loop in their normal practice"). Replaces the previous auto-advance:
+    // QA-then-move-on beats commit-and-fly-past for boundary accuracy. To
+    // mark back-to-back without loop, press \\ once to disable.
+    state.selectedId = seg.id;
+    if (typeof setLoop === 'function') setLoop(true);
+    if (isFinite(video.duration)) video.currentTime = timeOfFrame(start);
+    if (typeof jklL === 'function') jklL();
+    showToast(`Added ${skillId} [${start}, ${end}) — looping for QA, press \\\\ to stop`, 'success');
 }
 
 function toggleSegment() {
@@ -1269,12 +1361,31 @@ if (resetDemoBtn) {
     });
 }
 
-// Undo stack: each entry is a snapshot of state.segments (deep clone)
+// Undo / redo stacks. Each entry is a deep clone of state.segments.
+// pushUndoSnapshot is called before every mutation; it also clears the redo
+// stack (new branch). undo() pops to redoStack; redo() pops back.
 state.undoStack = [];
+state.redoStack = [];
 
 function pushUndoSnapshot() {
     state.undoStack.push(JSON.parse(JSON.stringify(state.segments)));
     if (state.undoStack.length > 50) state.undoStack.shift();
+    state.redoStack.length = 0;   // new mutation invalidates redo history
+}
+
+function redo() {
+    if (!state.redoStack.length) {
+        showToast('Nothing to redo');
+        return;
+    }
+    // Push current state to undo, restore from redo
+    state.undoStack.push(JSON.parse(JSON.stringify(state.segments)));
+    if (state.undoStack.length > 50) state.undoStack.shift();
+    state.segments = state.redoStack.pop();
+    state.selectedId = null;
+    renderLanes();
+    renderSegmentList();
+    setDirty(true);
 }
 
 // Wrap commitSegment to push an undo snapshot BEFORE adding
@@ -1335,6 +1446,9 @@ function undo() {
         showToast('Nothing to undo');
         return;
     }
+    // Capture the state we're leaving so redo can return to it
+    state.redoStack.push(JSON.parse(JSON.stringify(state.segments)));
+    if (state.redoStack.length > 50) state.redoStack.shift();
     state.segments = state.undoStack.pop();
     state.selectedId = null;
     renderLanes();
@@ -1360,10 +1474,42 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault(); nudgeEdge('right', e.shiftKey ? 10 : 1);
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault(); deleteSelected();
-    } else if ((e.key === 'z' || e.key === 'Z') && !e.metaKey && !e.ctrlKey) {
+    } else if (e.key === 'z' && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
         e.preventDefault(); undo();
-    } else if (e.key === 'l' || e.key === 'L') {
+    } else if ((e.key === 'Z' && e.shiftKey) || ((e.metaKey || e.ctrlKey) && (e.key === 'y' || e.key === 'Y'))) {
+        // Redo: Shift+Z or Cmd/Ctrl+Y (research E.11 — verified missing)
+        e.preventDefault(); redo();
+    } else if (e.key === '\\') {
+        // Loop selected segment (moved off L since JKL now claims L for play)
         e.preventDefault(); setLoop(!loopEnabled);
+    } else if (e.key === 'j' || e.key === 'J') {
+        e.preventDefault(); jklJ();
+    } else if (e.key === 'k' || e.key === 'K') {
+        e.preventDefault(); jklK();
+    } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault(); jklL();
+    } else if (e.key === 'i' || e.key === 'I') {
+        // Mark in: drop start at current frame (additive to S; Premiere/DaVinci convention)
+        e.preventDefault();
+        if (state.pendingStart === null) {
+            state.pendingStart = frameOf(video.currentTime || 0);
+            btnMarkStart.classList.add('hidden');
+            btnMarkEnd.classList.remove('hidden');
+            const skill = SKILLS.find(s => s.id === state.activeSkillId);
+            segmentStatus.classList.remove('hidden');
+            segmentStatus.innerHTML = `
+                <i class="fa fa-circle text-accent" style="animation: pulse 1.5s ease-in-out infinite;"></i>
+                <span>Segment <span style="color:${skill.color}">${skill.id}</span> open at frame <span class="text-light">${state.pendingStart}</span> — press <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">O</kbd> or <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd> at end</span>
+            `;
+            renderPendingGhost();
+        } else {
+            showToast('Segment already open — press O or S to close', 'info');
+        }
+    } else if (e.key === 'o' || e.key === 'O') {
+        // Mark out: close at current frame (additive to S)
+        e.preventDefault();
+        if (state.pendingStart !== null) toggleSegment();
+        else showToast('No segment open — press I or S first', 'info');
     }
 });
 

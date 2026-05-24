@@ -117,7 +117,8 @@
                         class="skill-select bg-zinc-800/70 ring-1 ring-zinc-700 text-zinc-300 text-xs font-mono px-2 py-2 rounded-md
                                hover:bg-zinc-700 cursor-pointer transition border-none appearance-none
                                focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        title="Playback speed">
+                        title="Playback speed (also driven by J/L multi-tap)">
+                    <option value="0.1">0.1×</option>
                     <option value="0.25">0.25×</option>
                     <option value="0.5">0.5×</option>
                     <option value="1" selected>1×</option>
@@ -263,8 +264,12 @@
             </div>
             <table class="w-full text-sm">
                 <tbody>
+                    <tr><td colspan="2" class="pt-2 pb-1 text-[10px] uppercase tracking-wider text-zinc-600">JKL Shuttle</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">J K L</kbd></td><td class="text-zinc-400 pl-3">反向 / 暂停 / 正向 (multi-tap = 2× / 4× / 8×)</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Space</kbd></td><td class="text-zinc-400 pl-3">播放 / 暂停</td></tr>
-                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">S</kbd></td><td class="text-zinc-400 pl-3">开始 / 结束片段</td></tr>
+                    <tr><td colspan="2" class="pt-3 pb-1 text-[10px] uppercase tracking-wider text-zinc-600">Mark</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">S</kbd></td><td class="text-zinc-400 pl-3">开始 / 结束片段 (toggle)</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">I O</kbd></td><td class="text-zinc-400 pl-3">Mark in / Mark out (additive to S)</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">, .</kbd></td><td class="text-zinc-400 pl-3">±1 帧</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⇧, ⇧.</kbd></td><td class="text-zinc-400 pl-3">±10 帧</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">1–5</kbd></td><td class="text-zinc-400 pl-3">激活技能标签</td></tr>
@@ -272,8 +277,9 @@
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Q E</kbd></td><td class="text-zinc-400 pl-3">跳转到上 / 下一个片段</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">[ ]</kbd></td><td class="text-zinc-400 pl-3">微调选中片段的边界 ±1 帧</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌫</kbd></td><td class="text-zinc-400 pl-3">删除选中片段</td></tr>
-                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Z</kbd></td><td class="text-zinc-400 pl-3">撤销上一步</td></tr>
-                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">L</kbd></td><td class="text-zinc-400 pl-3">循环播放选中片段 (Loop selected segment)</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Z</kbd></td><td class="text-zinc-400 pl-3">撤销上一步 Undo</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⇧ Z</kbd></td><td class="text-zinc-400 pl-3">重做 Redo</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">\</kbd></td><td class="text-zinc-400 pl-3">循环播放选中片段 (Loop selected segment)</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">?</kbd></td><td class="text-zinc-400 pl-3">显示此面板</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌘S</kbd></td><td class="text-zinc-400 pl-3">保存全部</td></tr>
                 </tbody>
@@ -286,6 +292,6 @@
             </div>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=14" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=16" type="module"></script>
 </body>
 </html>
