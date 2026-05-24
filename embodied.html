@@ -37,7 +37,9 @@
         </a>
         <h1 class="text-lg font-medium">嵌入式 AI 标注</h1>
         <span class="text-zinc-500 font-mono text-sm">lerobot/droid_100 · ep 0 · ext_left</span>
-        <button id="help-btn" class="ml-auto text-zinc-400 hover:text-light" title="键盘快捷键 (?)">
+        <button id="help-btn"
+                class="ml-auto w-9 h-9 flex items-center justify-center rounded-md text-zinc-400 hover:text-light hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-dark transition"
+                title="键盘快捷键 (?)">
             <i class="fa fa-keyboard-o"></i>
         </button>
     </header>
@@ -72,17 +74,17 @@
                 </button>
 
                 <!-- Grouped frame-step buttons (–10 / –1 │ +1 / +10) -->
-                <div class="flex items-stretch bg-zinc-800/70 rounded-lg overflow-hidden ring-1 ring-zinc-700 divide-x divide-zinc-700">
-                    <button id="btn-back-10" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title="Shift+,  ·  back 10 frames">
+                <div class="flex items-stretch bg-zinc-800/70 rounded-md overflow-hidden ring-1 ring-zinc-700 divide-x divide-zinc-700">
+                    <button id="btn-back-10" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title="Shift+,  ·  back 10 frames">
                         <i class="fa fa-angle-double-left mr-1 text-zinc-500"></i>10
                     </button>
-                    <button id="btn-back-1" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title=",  ·  back 1 frame">
+                    <button id="btn-back-1" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title=",  ·  back 1 frame">
                         <i class="fa fa-angle-left mr-1 text-zinc-500"></i>1
                     </button>
-                    <button id="btn-fwd-1" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title=".  ·  forward 1 frame">
+                    <button id="btn-fwd-1" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title=".  ·  forward 1 frame">
                         1<i class="fa fa-angle-right ml-1 text-zinc-500"></i>
                     </button>
-                    <button id="btn-fwd-10" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title="Shift+.  ·  forward 10 frames">
+                    <button id="btn-fwd-10" class="px-3 py-2.5 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" title="Shift+.  ·  forward 10 frames">
                         10<i class="fa fa-angle-double-right ml-1 text-zinc-500"></i>
                     </button>
                 </div>
@@ -94,28 +96,38 @@
                     <span id="time-total" class="text-zinc-500 text-sm">--:--.---</span>
                 </div>
 
-                <!-- Frame counter chip, pushed right -->
-                <div class="ml-auto px-3 py-1.5 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 font-mono text-xs tabular-nums">
+                <!-- Frame counter chip -->
+                <div class="px-3 py-2 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 font-mono text-xs tabular-nums">
                     <span class="text-zinc-500 uppercase tracking-wider mr-1.5">frame</span>
                     <span id="frame-current" class="text-light">0</span>
                     <span class="text-zinc-700 mx-1">/</span>
                     <span id="frame-total" class="text-zinc-500">?</span>
                 </div>
+
+                <!-- Mark Start / Mark End: primary inline action, pushed right -->
+                <button id="btn-mark-start"
+                        class="ml-auto px-4 py-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 ring-1 ring-zinc-700 text-sm font-medium flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
+                        title="S  ·  open segment at playhead">
+                    <i class="fa fa-circle text-accent"></i>
+                    <span>标记起点 Mark start</span>
+                    <kbd class="ml-1 px-1.5 py-0.5 bg-zinc-900 ring-1 ring-zinc-700 rounded text-xs text-zinc-400">S</kbd>
+                </button>
+                <button id="btn-mark-end"
+                        class="hidden ml-auto px-4 py-2.5 rounded-md bg-accent hover:bg-accent/90 ring-1 ring-accent text-sm font-medium text-white flex items-center gap-2 shadow-lg shadow-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
+                        title="S  ·  close segment at playhead">
+                    <i class="fa fa-stop"></i>
+                    <span>标记终点 Mark end</span>
+                    <kbd class="ml-1 px-1.5 py-0.5 bg-white/15 ring-1 ring-white/20 rounded text-xs text-white">S</kbd>
+                </button>
             </div>
+
+            <!-- In-progress segment status banner — slim, animated-in only when active -->
+            <div id="segment-status" class="hidden mt-3 flex items-center gap-2 px-3 py-2 rounded-md bg-accent/10 ring-1 ring-accent/30 text-xs text-zinc-200 font-mono"></div>
 
             <!-- Scrub bar -->
             <div id="scrub-bar" class="mt-4 h-2 bg-zinc-800 rounded-full relative cursor-pointer group">
                 <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full shadow-[0_0_8px_rgba(255,90,54,0.4)]" style="width:0%"></div>
                 <div id="scrub-head" class="absolute top-1/2 w-4 h-4 bg-light rounded-full ring-2 ring-accent shadow-lg group-hover:scale-110 transition-transform" style="left:0%; transform: translate(-50%, -50%)"></div>
-            </div>
-            <div class="mt-3 flex items-center gap-2">
-                <button id="btn-mark-start" class="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm">
-                    <i class="fa fa-circle text-accent"></i> 标记起点 Mark start <kbd class="ml-1 text-xs text-zinc-500">S</kbd>
-                </button>
-                <button id="btn-mark-end" class="hidden px-3 py-1.5 rounded bg-accent hover:bg-accent/90 text-sm" style="color:white">
-                    <i class="fa fa-stop"></i> 标记终点 Mark end <kbd class="ml-1 text-xs text-light/70">S</kbd>
-                </button>
-                <span id="segment-status" class="text-xs text-zinc-500 ml-2"></span>
             </div>
         </section>
         <section id="palette-section" class="bg-zinc-900/95 backdrop-blur rounded-lg ring-1 ring-zinc-800 p-3 sticky top-0 z-30">
@@ -183,6 +195,6 @@
             </table>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=3" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=4" type="module"></script>
 </body>
 </html>

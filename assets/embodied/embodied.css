@@ -13,3 +13,23 @@
     outline: 2px solid #ff5a36;
     outline-offset: 1px;
 }
+
+/* Segment label legibility: dark stroke + subtle shadow so white labels
+   stay readable on light skill colors (amber, sky) and saturated colors
+   (emerald, violet) without per-color logic. paint-order:stroke renders
+   the outline behind the fill. */
+#timeline-lanes text {
+    fill: #ffffff;
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.55);
+    stroke-width: 2.5px;
+    stroke-linejoin: round;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+/* Pulsing recording-dot for the in-progress segment status banner. */
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
