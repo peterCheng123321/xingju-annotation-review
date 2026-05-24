@@ -66,6 +66,7 @@ video.addEventListener('error', () => {
 });
 
 btnPlay.addEventListener('click', togglePlay);
+video.addEventListener('click', togglePlay);  // standard UX: click video toggles play
 btnBack10.addEventListener('click', () => stepFrame(-10));
 btnBack1.addEventListener('click', () => stepFrame(-1));
 btnFwd1.addEventListener('click', () => stepFrame(1));
@@ -128,6 +129,15 @@ function renderPalette() {
 function setActiveSkill(skillId) {
     state.activeSkillId = skillId;
     renderPalette();
+    // Tint the Mark Start button with the active skill's color so the labeler
+    // can see what color the next segment will get.
+    const ms = document.getElementById('btn-mark-start');
+    const skill = SKILLS.find(s => s.id === skillId);
+    if (ms && skill) {
+        ms.style.borderLeft = `4px solid ${skill.color}`;
+        const dot = ms.querySelector('i.fa-circle');
+        if (dot) dot.style.color = skill.color;
+    }
 }
 
 document.addEventListener('keydown', (e) => {
@@ -277,6 +287,9 @@ const segmentStatus = document.getElementById('segment-status');
 
 state.pendingStart = null;   // null or frame number while a segment is open
 state.nextId = 1;
+
+// Now that btn-mark-start exists, apply the initial active-skill tint.
+setActiveSkill(state.activeSkillId);
 
 function showToast(msg, kind = 'info') {
     const container = document.getElementById('toast-container');

@@ -42,11 +42,19 @@
         </button>
     </header>
 
+    <div class="bg-zinc-900/40 border-b border-zinc-800 px-6 py-2 text-xs text-zinc-400 font-mono">
+        提示：点击视频播放/暂停 ·
+        按 <kbd class="bg-zinc-800 px-1.5 py-0.5 rounded text-light">1–5</kbd> 选择技能 ·
+        按 <kbd class="bg-zinc-800 px-1.5 py-0.5 rounded text-light">S</kbd> 标记片段起点和终点 ·
+        按 <kbd class="bg-zinc-800 px-1.5 py-0.5 rounded text-light">?</kbd> 查看全部快捷键
+    </div>
+
     <main class="max-w-[1440px] mx-auto p-6 space-y-4">
         <section id="video-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
-            <div class="relative">
+            <div class="relative flex justify-center">
                 <video id="video" preload="auto"
-                       class="w-full rounded bg-black aspect-video object-contain"
+                       class="rounded bg-black object-contain cursor-pointer"
+                       style="height: min(50vh, 420px); width: auto; max-width: 100%; aspect-ratio: 16/9;"
                        playsinline>
                     <source src="assets/embodied/demo_episode.mp4" type="video/mp4">
                 </video>
@@ -83,7 +91,7 @@
                 <span id="segment-status" class="text-xs text-zinc-500 ml-2"></span>
             </div>
         </section>
-        <section id="palette-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-3">
+        <section id="palette-section" class="bg-zinc-900/95 backdrop-blur rounded-lg ring-1 ring-zinc-800 p-3 sticky top-0 z-30">
             <div id="palette" class="flex items-center gap-2 flex-wrap" role="radiogroup" aria-label="技能标签">
                 <!-- pills inserted by JS -->
             </div>
@@ -148,6 +156,6 @@
             </table>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=2" type="module"></script>
 </body>
 </html>
