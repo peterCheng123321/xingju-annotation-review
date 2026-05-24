@@ -124,10 +124,21 @@
             <!-- In-progress segment status banner — slim, animated-in only when active -->
             <div id="segment-status" class="hidden mt-3 flex items-center gap-2 px-3 py-2 rounded-md bg-accent/10 ring-1 ring-accent/30 text-xs text-zinc-200 font-mono"></div>
 
-            <!-- Scrub bar -->
-            <div id="scrub-bar" class="mt-4 h-2 bg-zinc-800 rounded-full relative cursor-pointer group">
-                <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full shadow-[0_0_8px_rgba(255,90,54,0.4)]" style="width:0%"></div>
-                <div id="scrub-head" class="absolute top-1/2 w-4 h-4 bg-light rounded-full ring-2 ring-accent shadow-lg group-hover:scale-110 transition-transform" style="left:0%; transform: translate(-50%, -50%)"></div>
+            <!-- Scrub bar with hover-preview thumbnail -->
+            <div class="mt-4 relative">
+                <div id="scrub-bar" class="h-2 bg-zinc-800 rounded-full relative cursor-pointer group">
+                    <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full shadow-[0_0_8px_rgba(255,90,54,0.4)]" style="width:0%"></div>
+                    <div id="scrub-head" class="absolute top-1/2 w-4 h-4 bg-light rounded-full ring-2 ring-accent shadow-lg group-hover:scale-110 transition-transform" style="left:0%; transform: translate(-50%, -50%)"></div>
+                </div>
+                <!-- Floating frame preview that follows the cursor over the scrub bar -->
+                <div id="scrub-preview"
+                     class="hidden absolute pointer-events-none rounded-md ring-1 ring-zinc-700 bg-zinc-950 overflow-hidden shadow-2xl"
+                     style="width: 128px; height: 72px; bottom: 100%; margin-bottom: 12px; background-image: url('assets/embodied/sprite.png'); background-repeat: no-repeat; transform: translateX(-50%);">
+                    <div id="scrub-preview-time"
+                         class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/70 text-light text-[10px] font-mono text-center tabular-nums">
+                        0.00s
+                    </div>
+                </div>
             </div>
         </section>
         <section id="palette-section" class="bg-zinc-900/95 backdrop-blur rounded-lg ring-1 ring-zinc-800 p-3 sticky top-0 z-30">
@@ -139,7 +150,8 @@
             <div class="space-y-2">
                 <!-- Segment lanes row (SVG, populated by T10) -->
                 <div class="relative">
-                    <svg id="timeline-lanes" class="w-full block" height="56" style="overflow:visible"></svg>
+                    <svg id="timeline-lanes" class="w-full block" height="56" style="overflow:visible"
+                         role="region" aria-label="Annotation timeline. Use Q and E to jump between segments, square brackets to nudge boundaries."></svg>
                     <div id="timeline-playhead" class="absolute top-0 bottom-0 w-px bg-light pointer-events-none" style="left:0%"></div>
                 </div>
                 <!-- Thumbnail strip -->
@@ -159,13 +171,31 @@
         <section id="segments-section" class="bg-zinc-900 rounded-lg ring-1 ring-zinc-800 p-4">
             <div class="flex items-center justify-between mb-3">
                 <h2 class="text-sm font-medium text-zinc-400">已标注片段 <span id="seg-count" class="font-mono text-zinc-500">(0)</span></h2>
+                <span id="dirty-badge" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 ring-1 ring-amber-500/40 text-amber-300 text-xs font-mono">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                    未保存的更改 Unsaved
+                </span>
             </div>
             <div id="segment-list" class="space-y-1">
-                <div class="text-zinc-600 text-sm">还没有片段。在视频上标记起点和终点。</div>
+                <div class="empty-state flex flex-col items-center justify-center py-8 text-zinc-500">
+                    <div class="w-12 h-12 mb-3 rounded-full bg-zinc-800/60 ring-1 ring-zinc-700 flex items-center justify-center text-zinc-600">
+                        <i class="fa fa-pencil-square-o text-xl"></i>
+                    </div>
+                    <p class="text-sm">还没有片段</p>
+                    <p class="text-xs text-zinc-600 mt-1">
+                        按 <kbd class="px-1.5 py-0.5 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd>
+                        在视频上标记起点和终点
+                    </p>
+                </div>
             </div>
         </section>
-        <div class="flex justify-end">
-            <button id="save-btn" class="px-5 py-2 rounded bg-accent hover:bg-accent/90 text-white font-medium">
+        <div class="flex justify-end items-center gap-3">
+            <span id="save-hint" class="text-xs text-zinc-500 font-mono hidden">
+                <kbd class="px-1.5 py-0.5 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-400">⌘S</kbd>
+                保存
+            </span>
+            <button id="save-btn"
+                    class="px-5 py-2.5 rounded-md bg-accent hover:bg-accent/90 text-white font-medium ring-1 ring-accent shadow-lg shadow-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light focus-visible:ring-offset-2 focus-visible:ring-offset-dark transition">
                 保存全部 Save all <i class="fa fa-arrow-right ml-1"></i>
             </button>
         </div>
@@ -195,6 +225,6 @@
             </table>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=5" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=6" type="module"></script>
 </body>
 </html>
