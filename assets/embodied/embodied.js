@@ -548,15 +548,38 @@ state.dirty = false;         // true when local segments differ from last save
 
 const dirtyBadge = document.getElementById('dirty-badge');
 const saveHint = document.getElementById('save-hint');
+const AUTOSAVE_DEBOUNCE_MS = 1500;
+let autoSaveTimer = null;
+const DIRTY_BADGE_DEFAULT_HTML = dirtyBadge.innerHTML;
+
 function setDirty(d) {
     state.dirty = d;
     if (d) {
         dirtyBadge.classList.remove('hidden');
+        dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
         saveHint.classList.remove('hidden');
+        scheduleAutoSave();
     } else {
         dirtyBadge.classList.add('hidden');
         saveHint.classList.add('hidden');
+        if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
     }
+}
+
+// Debounced auto-save: every mutation calls setDirty(true) which schedules
+// a save after AUTOSAVE_DEBOUNCE_MS of no further edits. If a segment is
+// in-progress (S pressed but not yet closed), retry once it's closed so we
+// never persist half-states.
+function scheduleAutoSave() {
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+        autoSaveTimer = null;
+        if (state.pendingStart !== null) {
+            scheduleAutoSave();
+            return;
+        }
+        if (state.dirty) saveAll({ auto: true });
+    }, AUTOSAVE_DEBOUNCE_MS);
 }
 
 // Now that btn-mark-start exists, apply the initial active-skill tint.
@@ -893,7 +916,7 @@ const saveBtn = document.getElementById('save-btn');
 const EPISODE_ID = 'demo_episode';
 const API_BASE = 'http://127.0.0.1:8001';
 
-async function saveAll() {
+async function saveAll({ auto = false } = {}) {
     const annotator_id = getAnnotatorId();
     const segments = state.segments.map(s => ({
         annotator_id: s.annotator_id,
@@ -903,12 +926,20 @@ async function saveAll() {
         skill_id: s.skill_id,
         success: s.success,
     }));
-    // Loading state — disable + spinner so the user gets feedback that the
-    // click registered, especially on slow / lossy connections.
-    const origHTML = saveBtn.innerHTML;
-    saveBtn.disabled = true;
-    saveBtn.classList.add('opacity-70', 'cursor-not-allowed');
-    saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-2"></i>保存中…';
+    // Loading state:
+    //   - Manual save: prominent button-spinner so the click registers
+    //   - Auto-save:   quiet badge swap so the labeler isn't interrupted
+    const origBtnHTML = saveBtn.innerHTML;
+    if (!auto) {
+        saveBtn.disabled = true;
+        saveBtn.classList.add('opacity-70', 'cursor-not-allowed');
+        saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-2"></i>保存中…';
+    } else {
+        dirtyBadge.innerHTML = `
+            <i class="fa fa-spinner fa-spin text-amber-300"></i>
+            自动保存中… Auto-saving
+        `;
+    }
     try {
         const r = await fetch(`${API_BASE}/api/embodied/segments`, {
             method: 'POST',
@@ -917,18 +948,25 @@ async function saveAll() {
         });
         if (!r.ok) {
             const txt = await r.text();
-            showToast(`保存失败: ${r.status} ${txt.slice(0, 80)}`, 'error');
+            showToast(`${auto ? '自动保存' : '保存'}失败: ${r.status} ${txt.slice(0, 80)}`, 'error');
+            if (auto) dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
             return;
         }
         const data = await r.json();
-        showToast(`已保存 ${data.written} 个片段`, 'success');
+        if (!auto) {
+            showToast(`已保存 ${data.written} 个片段`, 'success');
+        }
+        // setDirty(false) hides the badge + clears the auto-save timer
         setDirty(false);
     } catch (e) {
-        showToast(`保存失败：后端无响应 (${e.message})`, 'error');
+        showToast(`${auto ? '自动保存' : '保存'}失败：后端无响应 (${e.message})`, 'error');
+        if (auto) dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
     } finally {
-        saveBtn.disabled = false;
-        saveBtn.classList.remove('opacity-70', 'cursor-not-allowed');
-        saveBtn.innerHTML = origHTML;
+        if (!auto) {
+            saveBtn.disabled = false;
+            saveBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+            saveBtn.innerHTML = origBtnHTML;
+        }
     }
 }
 
