@@ -36,7 +36,14 @@
             <i class="fa fa-arrow-left mr-1"></i> 返回
         </a>
         <h1 class="text-lg font-medium">嵌入式 AI 标注</h1>
-        <span class="text-zinc-500 font-mono text-sm">lerobot/droid_100 · ep 0 · ext_left</span>
+        <span id="task-title" class="hidden sm:flex items-center gap-2 text-sm">
+            <i class="fa fa-bullseye text-accent text-xs"></i>
+            <span id="task-text" class="text-light">Loading task…</span>
+            <span id="task-text-zh" class="text-zinc-500 font-light">·</span>
+        </span>
+        <span class="text-zinc-600 font-mono text-xs mr-3 hidden md:inline">
+            <span id="dataset-label">lerobot/droid_100 · ep 0 · ext_left</span>
+        </span>
         <button id="help-btn"
                 class="ml-auto w-9 h-9 flex items-center justify-center rounded-md text-zinc-400 hover:text-light hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-dark transition"
                 title="键盘快捷键 (?)">
@@ -66,7 +73,7 @@
                     <i class="fa fa-exclamation-triangle mr-2"></i> 视频加载失败
                 </div>
             </div>
-            <div class="mt-4 flex items-center gap-4">
+            <div class="mt-4 flex items-center gap-3 flex-wrap">
                 <!-- Primary play / pause -->
                 <button id="btn-play"
                         class="w-11 h-11 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white flex items-center justify-center transition shadow-lg shadow-accent/20"
@@ -98,16 +105,38 @@
                 </div>
 
                 <!-- Frame counter chip -->
-                <div class="px-3 py-2 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 font-mono text-xs tabular-nums">
+                <div class="px-3 py-2 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 font-mono text-xs tabular-nums whitespace-nowrap">
                     <span class="text-zinc-500 uppercase tracking-wider mr-1.5">frame</span>
                     <span id="frame-current" class="text-light">0</span>
                     <span class="text-zinc-700 mx-1">/</span>
                     <span id="frame-total" class="text-zinc-500">?</span>
                 </div>
 
+                <!-- Playback speed -->
+                <select id="playback-rate"
+                        class="skill-select bg-zinc-800/70 ring-1 ring-zinc-700 text-zinc-300 text-xs font-mono px-2 py-2 rounded-md
+                               hover:bg-zinc-700 cursor-pointer transition border-none appearance-none
+                               focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        title="Playback speed">
+                    <option value="0.25">0.25×</option>
+                    <option value="0.5">0.5×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="1.5">1.5×</option>
+                    <option value="2">2×</option>
+                </select>
+
+                <!-- Loop selected segment toggle -->
+                <button id="btn-loop"
+                        class="px-3 py-2 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 text-zinc-400 hover:text-light hover:bg-zinc-700 transition text-xs font-mono flex items-center gap-1.5
+                               focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        title="L  ·  Loop selected segment">
+                    <i class="fa fa-repeat"></i>
+                    <span class="hidden sm:inline">Loop</span>
+                </button>
+
                 <!-- Mark Start / Mark End: primary inline action, pushed right -->
                 <button id="btn-mark-start"
-                        class="ml-auto px-4 py-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 ring-1 ring-zinc-700 text-sm font-medium flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
+                        class="ml-auto px-4 py-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 ring-1 ring-zinc-700 text-sm font-medium flex items-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition"
                         title="S  ·  open segment at playhead">
                     <i class="fa fa-circle text-accent"></i>
                     <span>标记起点 Mark start</span>
@@ -244,6 +273,7 @@
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">[ ]</kbd></td><td class="text-zinc-400 pl-3">微调选中片段的边界 ±1 帧</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌫</kbd></td><td class="text-zinc-400 pl-3">删除选中片段</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">Z</kbd></td><td class="text-zinc-400 pl-3">撤销上一步</td></tr>
+                    <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">L</kbd></td><td class="text-zinc-400 pl-3">循环播放选中片段 (Loop selected segment)</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">?</kbd></td><td class="text-zinc-400 pl-3">显示此面板</td></tr>
                     <tr><td class="py-1"><kbd class="font-mono bg-zinc-800 px-2 py-0.5 rounded">⌘S</kbd></td><td class="text-zinc-400 pl-3">保存全部</td></tr>
                 </tbody>
@@ -256,6 +286,6 @@
             </div>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=12" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=14" type="module"></script>
 </body>
 </html>

@@ -77,6 +77,49 @@ btnBack1.addEventListener('click', () => stepFrame(-1));
 btnFwd1.addEventListener('click', () => stepFrame(1));
 btnFwd10.addEventListener('click', () => stepFrame(10));
 
+// ----------------------------------------------------------------------------
+// Playback speed + loop-selected-segment — boundary-verification tools
+// ----------------------------------------------------------------------------
+const playbackRateEl = document.getElementById('playback-rate');
+playbackRateEl.addEventListener('change', () => {
+    video.playbackRate = parseFloat(playbackRateEl.value);
+});
+
+const btnLoop = document.getElementById('btn-loop');
+let loopEnabled = false;
+
+function setLoop(on) {
+    loopEnabled = on;
+    btnLoop.classList.toggle('ring-accent', on);
+    btnLoop.classList.toggle('text-light', on);
+    btnLoop.classList.toggle('bg-accent/15', on);
+    if (!on) return;
+    // If a segment is selected, snap playhead to its start so the loop is
+    // immediate; if not, the loop only activates when one becomes selected.
+    const sel = state.segments.find(s => s.id === state.selectedId);
+    if (sel) {
+        video.currentTime = timeOfFrame(sel.start_frame);
+        if (video.paused) video.play();
+    } else {
+        showToast('Select a segment first to loop it', 'info');
+    }
+}
+
+btnLoop.addEventListener('click', () => setLoop(!loopEnabled));
+
+// On every frame tick, if looping and we've crossed the selected segment's
+// end, snap back to its start. The check is cheap (one if + one math op).
+video.addEventListener('timeupdate', () => {
+    if (!loopEnabled) return;
+    const sel = state.segments.find(s => s.id === state.selectedId);
+    if (!sel) return;
+    const endTime = timeOfFrame(sel.end_frame);
+    const startTime = timeOfFrame(sel.start_frame);
+    if (video.currentTime >= endTime || video.currentTime < startTime - 0.05) {
+        video.currentTime = startTime;
+    }
+});
+
 // Click + drag the scrub bar to seek. Drag listens at the window level so the
 // user can drag past the bar's left/right edges without losing the gesture.
 let scrubDragging = false;
@@ -274,7 +317,7 @@ function renderLanes() {
         const dur = ((seg.end_frame - seg.start_frame) / VIDEO_FPS).toFixed(2);
 
         let g = segGroups.get(seg.id);
-        let rect, text;
+        let rect, text, tooltip;
         if (!g) {
             // Create group + rect + (always-present) text label. Listener attached once.
             g = document.createElementNS(SVG_NS, 'g');
@@ -288,6 +331,9 @@ function renderLanes() {
             rect.dataset.segId = String(seg.id);
             rect.setAttribute('role', 'button');
             rect.setAttribute('tabindex', '0');
+            // Native SVG tooltip — shows full segment info on hover, no JS needed
+            tooltip = document.createElementNS(SVG_NS, 'title');
+            rect.appendChild(tooltip);
             g.appendChild(rect);
             text = document.createElementNS(SVG_NS, 'text');
             text.setAttribute('y', y + 14);
@@ -322,6 +368,17 @@ function renderLanes() {
         rect.setAttribute('aria-label',
             `${seg.skill_id} segment, frames ${seg.start_frame} to ${seg.end_frame}, ${dur} seconds. Click to select. Drag edges to resize.`);
         rect.classList.toggle('selected', seg.id === state.selectedId);
+        // Hover tooltip: skill · range · duration · IoU (when gold is loaded)
+        const titleEl = rect.querySelector('title');
+        if (titleEl) {
+            const iouStr = GOLD_SEGMENTS.length
+                ? (() => {
+                    const m = computeIouMatches().get(seg.id);
+                    return m && m.gold ? ` · IoU ${m.iou.toFixed(2)} vs gold` : '';
+                  })()
+                : '';
+            titleEl.textContent = `${seg.skill_id} · frames ${seg.start_frame}–${seg.end_frame} · ${dur}s${iouStr}`;
+        }
 
         // Text label visible only when rect is wide enough
         if (w > 6) {
@@ -352,6 +409,27 @@ lanesSvg.addEventListener('click', (e) => {
         video.currentTime = Math.max(0, Math.min(video.duration, pct * video.duration));
     }
 });
+
+// Load + display the episode's task description so the labeler knows what
+// they're labeling. Falls back silently if the metadata file is missing.
+async function loadEpisodeMeta() {
+    try {
+        const r = await fetch('assets/embodied/episode_meta.json');
+        if (!r.ok) return;
+        const meta = await r.json();
+        const taskText = document.getElementById('task-text');
+        const taskZh = document.getElementById('task-text-zh');
+        const datasetLabel = document.getElementById('dataset-label');
+        if (taskText && meta.task) taskText.textContent = meta.task;
+        if (taskZh && meta.task_zh) taskZh.textContent = meta.task_zh;
+        if (datasetLabel && meta.dataset) {
+            datasetLabel.textContent = `${meta.dataset} · ep ${meta.episode_index} · ${meta.camera || 'cam'}`;
+        }
+    } catch (e) {
+        // No-op — header just shows the placeholder
+    }
+}
+loadEpisodeMeta();
 
 // Gold reference lane — semi-transparent, dashed-outline rects on a separate
 // SVG above the user's lanes. Loaded once at startup; never editable.
@@ -1284,6 +1362,8 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault(); deleteSelected();
     } else if ((e.key === 'z' || e.key === 'Z') && !e.metaKey && !e.ctrlKey) {
         e.preventDefault(); undo();
+    } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault(); setLoop(!loopEnabled);
     }
 });
 
