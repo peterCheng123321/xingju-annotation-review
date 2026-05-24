@@ -77,13 +77,25 @@ btnBack1.addEventListener('click', () => stepFrame(-1));
 btnFwd1.addEventListener('click', () => stepFrame(1));
 btnFwd10.addEventListener('click', () => stepFrame(10));
 
-scrubBar.addEventListener('click', (e) => {
+// Click + drag the scrub bar to seek. Drag listens at the window level so the
+// user can drag past the bar's left/right edges without losing the gesture.
+let scrubDragging = false;
+function seekFromScrub(clientX) {
     const rect = scrubBar.getBoundingClientRect();
-    const pct = (e.clientX - rect.left) / rect.width;
+    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     if (isFinite(video.duration)) {
-        video.currentTime = Math.max(0, Math.min(video.duration, pct * video.duration));
+        video.currentTime = pct * video.duration;
     }
+}
+scrubBar.addEventListener('mousedown', (e) => {
+    scrubDragging = true;
+    seekFromScrub(e.clientX);
+    e.preventDefault();   // prevent text selection while dragging
 });
+window.addEventListener('mousemove', (e) => {
+    if (scrubDragging) seekFromScrub(e.clientX);
+});
+window.addEventListener('mouseup', () => { scrubDragging = false; });
 
 document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -151,6 +163,13 @@ document.addEventListener('keydown', (e) => {
     if (n >= 1 && n <= SKILLS.length) {
         e.preventDefault();
         setActiveSkill(SKILLS[n - 1].id);
+        // Brief flash on the activated pill so keyboard activation registers
+        // visually, not just via the .active ring transition.
+        const pill = palette.querySelectorAll('.skill-pill')[n - 1];
+        if (pill) {
+            pill.classList.add('flash');
+            setTimeout(() => pill.classList.remove('flash'), 240);
+        }
     }
 });
 
@@ -275,6 +294,39 @@ function renderGripper(arr) {
 function updatePlayhead() {
     const pct = frameToPct(frameOf(video.currentTime || 0));
     playheadEl.style.left = pct + '%';
+    renderPendingGhost();
+}
+
+// Ghost rect on the lanes SVG showing the in-progress segment from
+// state.pendingStart to the current playhead. Industry-standard affordance
+// (ATLAS, VIA): the labeler sees exactly what span S/S would commit before
+// they release. Removed when no segment is open.
+function renderPendingGhost() {
+    let g = document.getElementById('pending-ghost');
+    if (state.pendingStart === null) {
+        if (g) g.remove();
+        return;
+    }
+    const curFrame = frameOf(video.currentTime || 0);
+    const lo = Math.min(state.pendingStart, curFrame);
+    const hi = Math.max(state.pendingStart, curFrame);
+    if (!g) {
+        g = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        g.id = 'pending-ghost';
+        g.setAttribute('y', 4);
+        g.setAttribute('height', 20);
+        g.setAttribute('rx', 4);
+        g.setAttribute('stroke-width', 1.5);
+        g.setAttribute('stroke-dasharray', '4 3');
+        g.setAttribute('pointer-events', 'none');
+        lanesSvg.appendChild(g);
+    }
+    const skill = SKILLS.find(s => s.id === state.activeSkillId);
+    g.setAttribute('x', frameToPct(lo) + '%');
+    g.setAttribute('width', Math.max(0.3, frameToPct(hi - lo)) + '%');
+    g.setAttribute('fill', skill.color);
+    g.setAttribute('fill-opacity', '0.25');
+    g.setAttribute('stroke', skill.color);
 }
 video.addEventListener('timeupdate', updatePlayhead);
 video.addEventListener('loadedmetadata', () => {
@@ -344,7 +396,13 @@ function commitSegment(start, end, skillId) {
     };
     state.segments.push(seg);
     renderLanes();
+    renderPendingGhost();   // clear the ghost overlay
     if (typeof renderSegmentList === 'function') renderSegmentList();
+    // Quality-of-life: jump playhead to end+1 so the next segment can start
+    // immediately. Saves the labeler one manual scrub between back-to-back
+    // segments — the dominant pattern when labeling a full trajectory.
+    const next = Math.min(totalFrames(), end + 1);
+    if (isFinite(video.duration)) video.currentTime = timeOfFrame(next);
     showToast(`Added ${skillId} [${start}, ${end})`, 'success');
 }
 
@@ -361,6 +419,7 @@ function toggleSegment() {
             <i class="fa fa-circle text-accent" style="animation: pulse 1.5s ease-in-out infinite;"></i>
             <span>Segment <span style="color:${skill.color}">${skill.id}</span> open at frame <span class="text-light">${curFrame}</span> — scrub to end and press <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd></span>
         `;
+        renderPendingGhost();
     } else {
         // Close
         const start = state.pendingStart;
@@ -372,6 +431,7 @@ function toggleSegment() {
         segmentStatus.textContent = '';
         if (end <= start) {
             showToast('终点必须晚于起点 (end must be > start)', 'error');
+            renderPendingGhost();   // clear stale ghost on invalid close
             return;
         }
         commitSegment(start, end, state.activeSkillId);
@@ -442,15 +502,19 @@ function renderSegmentList() {
         row.innerHTML = `
             <span class="inline-block w-3 h-3 rounded-full" style="background:${skill.color}"></span>
             <span class="text-sm w-20">${seg.skill_id}</span>
-            <span class="font-mono text-xs text-zinc-400">
+            <span class="font-mono text-xs text-zinc-400 tabular-nums">
                 <input type="number" data-field="start_frame" value="${seg.start_frame}" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
                 →
                 <input type="number" data-field="end_frame" value="${seg.end_frame}" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
             </span>
-            <button data-action="toggle-success" class="text-sm ${successColor}" title="success / fail / unknown">
+            <span class="ml-2 font-mono text-xs text-zinc-500 tabular-nums">
+                · ${((seg.end_frame - seg.start_frame) / VIDEO_FPS).toFixed(2)}s
+                <span class="text-zinc-600">(${seg.end_frame - seg.start_frame}f)</span>
+            </span>
+            <button data-action="toggle-success" class="ml-2 w-7 h-7 flex items-center justify-center rounded text-sm ${successColor} hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition" title="success / fail / unknown">
                 ${successIcon}
             </button>
-            <button data-action="delete" class="ml-auto text-zinc-500 hover:text-red-400" title="Delete">
+            <button data-action="delete" class="ml-auto w-7 h-7 flex items-center justify-center rounded text-zinc-500 hover:bg-zinc-700 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition" title="Delete">
                 <i class="fa fa-times"></i>
             </button>
         `;
@@ -521,6 +585,12 @@ async function saveAll() {
         skill_id: s.skill_id,
         success: s.success,
     }));
+    // Loading state — disable + spinner so the user gets feedback that the
+    // click registered, especially on slow / lossy connections.
+    const origHTML = saveBtn.innerHTML;
+    saveBtn.disabled = true;
+    saveBtn.classList.add('opacity-70', 'cursor-not-allowed');
+    saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-2"></i>保存中…';
     try {
         const r = await fetch(`${API_BASE}/api/embodied/segments`, {
             method: 'POST',
@@ -536,6 +606,10 @@ async function saveAll() {
         showToast(`已保存 ${data.written} 个片段`, 'success');
     } catch (e) {
         showToast(`保存失败：后端无响应 (${e.message})`, 'error');
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+        saveBtn.innerHTML = origHTML;
     }
 }
 

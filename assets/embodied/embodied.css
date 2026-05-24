@@ -1,18 +1,91 @@
 /* Custom styles for the embodied labeler page beyond Tailwind utilities. */
+
+/* === Skill pills === */
 .skill-pill {
-    transition: all 0.15s ease;
+    transition: transform 0.12s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.skill-pill:active {
+    transform: scale(0.96);
 }
 .skill-pill.active {
     box-shadow: 0 0 0 2px #ff5a36;
 }
+.skill-pill.flash {
+    animation: pill-flash 0.24s ease-out;
+}
+@keyframes pill-flash {
+    0% { background-color: rgba(255, 90, 54, 0.5); transform: scale(1.06); }
+    100% { background-color: rgb(39, 39, 42); transform: scale(1); }
+}
+
+/* === Universal button micro-press feedback === */
+button:not(:disabled):active {
+    transform: scale(0.97);
+}
+button {
+    transition: transform 0.08s ease, background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+/* === Timeline segments === */
 .timeline-segment {
     cursor: pointer;
-    transition: opacity 0.15s ease;
+    transition: opacity 0.15s ease, filter 0.15s ease;
+}
+.timeline-segment:hover {
+    filter: brightness(1.1);
 }
 .timeline-segment.selected {
     outline: 2px solid #ff5a36;
     outline-offset: 1px;
 }
+
+/* === Segment label legibility on any skill color === */
+#timeline-lanes text {
+    fill: #ffffff;
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.55);
+    stroke-width: 2.5px;
+    stroke-linejoin: round;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+/* === Pulsing recording-dot for the in-progress segment status banner === */
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
+
+/* === Status banner slide-down on appear === */
+#segment-status:not(.hidden) {
+    animation: slide-down 0.18s ease-out;
+}
+@keyframes slide-down {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* === Toast slide-in from the right === */
+#toast-container > div {
+    animation: toast-slide-in 0.2s ease-out;
+}
+@keyframes toast-slide-in {
+    from { opacity: 0; transform: translateX(10px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+/* === Pending segment ghost on the timeline === */
+#pending-ghost {
+    animation: ghost-fade-in 0.15s ease-out;
+}
+@keyframes ghost-fade-in {
+    from { fill-opacity: 0; }
+    to { fill-opacity: 0.25; }
+}
+
+/* === Scrub bar drag affordance === */
+#scrub-bar { transition: height 0.12s ease; }
+#scrub-bar:hover { height: 0.6rem; }
 
 /* Segment label legibility: dark stroke + subtle shadow so white labels
    stay readable on light skill colors (amber, sky) and saturated colors
