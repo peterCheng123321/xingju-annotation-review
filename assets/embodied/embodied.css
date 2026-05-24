@@ -87,6 +87,20 @@ button {
 #scrub-bar { transition: height 0.12s ease; }
 #scrub-bar:hover { height: 0.6rem; }
 
+/* === Video crispness tweaks for a 320×180 source upscaled ~2.3× ===
+   - image-rendering hint: tell the browser to favor sharp over blurry in
+     the upscale. high-quality / crisp-edges varies by browser; the cascade
+     picks whichever the engine supports.
+   - subtle saturate + contrast: lifts perceptual sharpness without crushing.
+   - imageSmoothingQuality on the underlying canvas isn't applicable to
+     <video>, but the CSS image-rendering does steer the GPU upscaler. */
+.video-crisp {
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: high-quality;
+    image-rendering: crisp-edges;
+    filter: contrast(1.06) saturate(1.05);
+}
+
 /* === Skill-change <select> styling: hide native arrow, dark dropdown options === */
 .skill-select {
     background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M0 0l5 6 5-6z' fill='%2371717a'/></svg>");
