@@ -54,8 +54,13 @@ function stepFrame(delta) {
 }
 
 function togglePlay() {
-    if (video.paused) { video.play(); btnPlay.innerHTML = '<i class="fa fa-pause"></i>'; }
-    else { video.pause(); btnPlay.innerHTML = '<i class="fa fa-play"></i>'; }
+    if (video.paused) {
+        video.play();
+        btnPlay.innerHTML = '<i class="fa fa-pause text-base"></i>';
+    } else {
+        video.pause();
+        btnPlay.innerHTML = '<i class="fa fa-play text-base pl-0.5"></i>';
+    }
 }
 
 video.addEventListener('loadedmetadata', updateTimeUI);

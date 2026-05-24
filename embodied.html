@@ -63,23 +63,50 @@
                     <i class="fa fa-exclamation-triangle mr-2"></i> 视频加载失败
                 </div>
             </div>
-            <div class="mt-3 flex items-center gap-3">
-                <button id="btn-play" class="text-light hover:text-accent" title="Space"><i class="fa fa-play"></i></button>
-                <button id="btn-back-10" class="text-zinc-400 hover:text-light font-mono text-sm" title="Shift+,">◀10</button>
-                <button id="btn-back-1" class="text-zinc-400 hover:text-light font-mono text-sm" title=",">◀1</button>
-                <button id="btn-fwd-1" class="text-zinc-400 hover:text-light font-mono text-sm" title=".">1▶</button>
-                <button id="btn-fwd-10" class="text-zinc-400 hover:text-light font-mono text-sm" title="Shift+.">10▶</button>
-                <div class="ml-4 font-mono text-sm">
-                    <span id="time-current">00:00.000</span> /
-                    <span id="time-total" class="text-zinc-500">--:--.---</span>
+            <div class="mt-4 flex items-center gap-4">
+                <!-- Primary play / pause -->
+                <button id="btn-play"
+                        class="w-11 h-11 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white flex items-center justify-center transition shadow-lg shadow-accent/20"
+                        title="Space  ·  播放 / 暂停">
+                    <i class="fa fa-play text-base pl-0.5"></i>
+                </button>
+
+                <!-- Grouped frame-step buttons (–10 / –1 │ +1 / +10) -->
+                <div class="flex items-stretch bg-zinc-800/70 rounded-lg overflow-hidden ring-1 ring-zinc-700 divide-x divide-zinc-700">
+                    <button id="btn-back-10" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title="Shift+,  ·  back 10 frames">
+                        <i class="fa fa-angle-double-left mr-1 text-zinc-500"></i>10
+                    </button>
+                    <button id="btn-back-1" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title=",  ·  back 1 frame">
+                        <i class="fa fa-angle-left mr-1 text-zinc-500"></i>1
+                    </button>
+                    <button id="btn-fwd-1" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title=".  ·  forward 1 frame">
+                        1<i class="fa fa-angle-right ml-1 text-zinc-500"></i>
+                    </button>
+                    <button id="btn-fwd-10" class="px-3 py-2 text-zinc-300 hover:bg-zinc-700 hover:text-light font-mono text-xs tabular-nums transition" title="Shift+.  ·  forward 10 frames">
+                        10<i class="fa fa-angle-double-right ml-1 text-zinc-500"></i>
+                    </button>
                 </div>
-                <div class="ml-4 font-mono text-xs text-zinc-500">
-                    f <span id="frame-current">0</span> / <span id="frame-total">?</span>
+
+                <!-- Time readout: current / total, current is light, total is muted -->
+                <div class="font-mono tabular-nums flex items-baseline gap-1.5 ml-1">
+                    <span id="time-current" class="text-light text-base">00:00.000</span>
+                    <span class="text-zinc-700 text-base">/</span>
+                    <span id="time-total" class="text-zinc-500 text-sm">--:--.---</span>
+                </div>
+
+                <!-- Frame counter chip, pushed right -->
+                <div class="ml-auto px-3 py-1.5 rounded-md bg-zinc-800/70 ring-1 ring-zinc-700 font-mono text-xs tabular-nums">
+                    <span class="text-zinc-500 uppercase tracking-wider mr-1.5">frame</span>
+                    <span id="frame-current" class="text-light">0</span>
+                    <span class="text-zinc-700 mx-1">/</span>
+                    <span id="frame-total" class="text-zinc-500">?</span>
                 </div>
             </div>
-            <div id="scrub-bar" class="mt-3 h-2 bg-zinc-800 rounded-full relative cursor-pointer">
-                <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full" style="width:0%"></div>
-                <div id="scrub-head" class="absolute top-1/2 w-3 h-3 bg-light rounded-full" style="left:0%; transform: translate(-50%, -50%)"></div>
+
+            <!-- Scrub bar -->
+            <div id="scrub-bar" class="mt-4 h-2 bg-zinc-800 rounded-full relative cursor-pointer group">
+                <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full shadow-[0_0_8px_rgba(255,90,54,0.4)]" style="width:0%"></div>
+                <div id="scrub-head" class="absolute top-1/2 w-4 h-4 bg-light rounded-full ring-2 ring-accent shadow-lg group-hover:scale-110 transition-transform" style="left:0%; transform: translate(-50%, -50%)"></div>
             </div>
             <div class="mt-3 flex items-center gap-2">
                 <button id="btn-mark-start" class="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sm">
@@ -156,6 +183,6 @@
             </table>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=2" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=3" type="module"></script>
 </body>
 </html>
