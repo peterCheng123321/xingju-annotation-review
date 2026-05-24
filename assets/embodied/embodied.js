@@ -217,61 +217,128 @@ function frameToPct(f) {
     return total > 0 ? (f / total) * 100 : 0;
 }
 
-function renderLanes() {
-    lanesSvg.innerHTML = '';
-    const totalF = totalFrames();
-    if (!totalF) return;
-    // Greedy lane assignment: first lane where this segment doesn't overlap.
-    const lanes = [];
-    state.segments.forEach(seg => {
-        let laneIdx = lanes.findIndex(L =>
-            L.every(s => s.end_frame <= seg.start_frame || s.start_frame >= seg.end_frame)
-        );
-        if (laneIdx === -1) { lanes.push([]); laneIdx = lanes.length - 1; }
-        lanes[laneIdx].push(seg);
+// ----------------------------------------------------------------------------
+// renderLanes — incremental diff-and-patch.
+// Was: O(N²) lane assignment (greedy `findIndex` × `every`) + full SVG wipe on
+//     every mutation. At N=1000 with overlaps, ~1M comparisons + 1000 DOM
+//     creations per keystroke.
+// Now: O(N log N) lane assignment (sort + sweep) + per-segment mutation of
+//     existing SVG groups via a segId→group Map. New segments create one group;
+//     existing segments only have attributes updated. Removed segments drop
+//     one group. Click listeners are attached ONCE at group creation and look
+//     up the current seg via state.segments on each click, so they survive
+//     re-renders without leaks.
+//
+// Each segment is a single <g> wrapping (rect + optional text label). The group
+// holds the data-seg-id used by the edge-drag handler.
+// ----------------------------------------------------------------------------
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const LANE_HEIGHT = 24;
+const segGroups = new Map();   // segId → <g> element
+
+// Sweep-line lane assignment: sort by start_frame, then for each segment
+// linearly scan existing lanes (each tracks its current "last_end" frame).
+// First lane whose last_end <= seg.start gets the segment. Otherwise, new lane.
+// O(N log N) for the sort + O(N × L) for the placement where L is concurrent
+// lane count (typically tiny — ≤ max-overlap).
+function assignLanesSweep(segments) {
+    const sorted = segments.slice().sort((a, b) => a.start_frame - b.start_frame);
+    const laneLastEnd = [];   // index = lane number, value = current last_end
+    sorted.forEach(seg => {
+        let laneIdx = laneLastEnd.findIndex(end => end <= seg.start_frame);
+        if (laneIdx === -1) { laneLastEnd.push(seg.end_frame); laneIdx = laneLastEnd.length - 1; }
+        else { laneLastEnd[laneIdx] = seg.end_frame; }
         seg._lane = laneIdx;
     });
-    const laneCount = Math.max(1, lanes.length);
-    const laneHeight = 24;
-    lanesSvg.setAttribute('height', laneCount * laneHeight + 8);
+    return laneLastEnd.length;
+}
+
+function renderLanes() {
+    const totalF = totalFrames();
+    if (!totalF) return;
+
+    const laneCount = Math.max(1, assignLanesSweep(state.segments));
+    lanesSvg.setAttribute('height', laneCount * LANE_HEIGHT + 8);
+
+    // Track which segIds we touched this pass; orphans (in map but not in state)
+    // are removed after.
+    const touched = new Set();
+
     state.segments.forEach(seg => {
+        touched.add(seg.id);
         const skill = SKILLS.find(s => s.id === seg.skill_id) || SKILLS[SKILLS.length - 1];
         const x = frameToPct(seg.start_frame);
         const w = frameToPct(seg.end_frame - seg.start_frame);
-        const y = seg._lane * laneHeight + 4;
-        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        rect.setAttribute('x', x + '%');
-        rect.setAttribute('y', y);
-        rect.setAttribute('width', w + '%');
-        rect.setAttribute('height', laneHeight - 4);
-        rect.setAttribute('rx', 4);
-        rect.setAttribute('fill', skill.color);
-        rect.setAttribute('fill-opacity', '0.85');
-        rect.classList.add('timeline-segment');
-        rect.dataset.segId = String(seg.id);   // used by edge-drag handler
-        if (seg.id === state.selectedId) rect.classList.add('selected');
-        // Accessibility: assistive tech reads each segment with skill + range.
+        const y = seg._lane * LANE_HEIGHT + 4;
         const dur = ((seg.end_frame - seg.start_frame) / VIDEO_FPS).toFixed(2);
-        rect.setAttribute('role', 'button');
-        rect.setAttribute('aria-label', `${seg.skill_id} segment, frames ${seg.start_frame} to ${seg.end_frame}, ${dur} seconds. Click to select. Drag edges to resize.`);
-        rect.setAttribute('tabindex', '0');
-        rect.addEventListener('click', (e) => {
-            e.stopPropagation();
-            state.selectedId = seg.id;
-            video.currentTime = timeOfFrame(seg.start_frame);
-            renderLanes();
-        });
-        lanesSvg.appendChild(rect);
-        // Label text inside the rect if wide enough
-        if (w > 6) {
-            const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-            text.setAttribute('x', (x + 0.3) + '%');
+
+        let g = segGroups.get(seg.id);
+        let rect, text;
+        if (!g) {
+            // Create group + rect + (always-present) text label. Listener attached once.
+            g = document.createElementNS(SVG_NS, 'g');
+            g.dataset.segId = String(seg.id);
+            rect = document.createElementNS(SVG_NS, 'rect');
+            rect.setAttribute('y', y);
+            rect.setAttribute('height', LANE_HEIGHT - 4);
+            rect.setAttribute('rx', 4);
+            rect.setAttribute('fill-opacity', '0.85');
+            rect.classList.add('timeline-segment');
+            rect.dataset.segId = String(seg.id);
+            rect.setAttribute('role', 'button');
+            rect.setAttribute('tabindex', '0');
+            g.appendChild(rect);
+            text = document.createElementNS(SVG_NS, 'text');
             text.setAttribute('y', y + 14);
             text.setAttribute('fill', 'white');
             text.setAttribute('font-size', '10');
             text.setAttribute('font-family', 'IBM Plex Mono, monospace');
+            g.appendChild(text);
+            // Single click listener uses live state lookup, so mutations don't
+            // leave stale captured references.
+            rect.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const sid = parseInt(g.dataset.segId, 10);
+                const target = state.segments.find(s => s.id === sid);
+                if (!target) return;
+                state.selectedId = target.id;
+                video.currentTime = timeOfFrame(target.start_frame);
+                renderLanes();
+                if (typeof renderSegmentList === 'function') renderSegmentList();
+            });
+            lanesSvg.appendChild(g);
+            segGroups.set(seg.id, g);
+        } else {
+            rect = g.querySelector('rect');
+            text = g.querySelector('text');
+        }
+
+        // Patch only what changed
+        rect.setAttribute('x', x + '%');
+        rect.setAttribute('y', y);
+        rect.setAttribute('width', w + '%');
+        rect.setAttribute('fill', skill.color);
+        rect.setAttribute('aria-label',
+            `${seg.skill_id} segment, frames ${seg.start_frame} to ${seg.end_frame}, ${dur} seconds. Click to select. Drag edges to resize.`);
+        rect.classList.toggle('selected', seg.id === state.selectedId);
+
+        // Text label visible only when rect is wide enough
+        if (w > 6) {
+            text.setAttribute('x', (x + 0.3) + '%');
+            text.setAttribute('y', y + 14);
             text.textContent = seg.skill_id;
-            lanesSvg.appendChild(text);
+            text.style.display = '';
+        } else {
+            text.style.display = 'none';
+        }
+    });
+
+    // Remove orphan groups (segments deleted since last render)
+    segGroups.forEach((g, id) => {
+        if (!touched.has(id)) {
+            g.remove();
+            segGroups.delete(id);
         }
     });
 }
@@ -770,141 +837,227 @@ console.log('embodied.js: segment creation ready');
 const segmentListEl = document.getElementById('segment-list');
 const segCount = document.getElementById('seg-count');
 
+// ----------------------------------------------------------------------------
+// renderSegmentList — incremental diff-and-patch.
+// Was: full innerHTML wipe + create N rows × (6 nodes/row + ~6 listeners/row)
+//     on every mutation. At N=500 with active typing, several hundred ms of
+//     jank per keystroke.
+// Now: rowById Map; existing rows have their inner values patched, new rows
+//     are created once with listeners attached that look up the current seg
+//     by data-seg-id on every event. Reordering on sort is free (appendChild
+//     moves existing nodes). Orphans are removed after.
+// ----------------------------------------------------------------------------
+
+const rowByIdMap = new Map();   // segId → row DIV
+const EMPTY_STATE_HTML = `
+    <div class="empty-state flex flex-col items-center justify-center py-8 text-zinc-500">
+        <div class="w-12 h-12 mb-3 rounded-full bg-zinc-800/60 ring-1 ring-zinc-700 flex items-center justify-center text-zinc-600">
+            <i class="fa fa-pencil-square-o text-xl"></i>
+        </div>
+        <p class="text-sm">还没有片段</p>
+        <p class="text-xs text-zinc-600 mt-1">
+            按 <kbd class="px-1.5 py-0.5 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd>
+            在视频上标记起点和终点
+        </p>
+    </div>
+`;
+const SKILL_OPTIONS_HTML = SKILLS.map(s => `<option value="${s.id}">${s.id}</option>`).join('');
+const ROW_TEMPLATE = `
+    <span class="skill-dot inline-block w-3 h-3 rounded-full flex-shrink-0"></span>
+    <select data-action="change-skill"
+            class="skill-select bg-transparent text-sm w-24 px-1.5 py-0.5 rounded
+                   hover:bg-zinc-800 focus:bg-zinc-800
+                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
+                   cursor-pointer transition border-none appearance-none"
+            title="Change skill — Shift+1–5 also works when this segment is selected">
+        ${SKILL_OPTIONS_HTML}
+    </select>
+    <span class="font-mono text-xs text-zinc-400 tabular-nums">
+        <input type="number" data-field="start_frame" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
+        →
+        <input type="number" data-field="end_frame" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
+    </span>
+    <span class="duration ml-2 font-mono text-xs text-zinc-500 tabular-nums"></span>
+    <span class="iou-badge ml-2 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium ring-1" style="display:none"></span>
+    <button data-action="toggle-success" class="ml-2 w-7 h-7 flex items-center justify-center rounded text-sm hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition" title="success / fail / unknown"></button>
+    <button data-action="delete" class="ml-auto w-7 h-7 flex items-center justify-center rounded text-zinc-500 hover:bg-zinc-700 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition" title="Delete">
+        <i class="fa fa-times"></i>
+    </button>
+`;
+const SUCCESS_COLOR_CLASSES = ['text-emerald-500', 'text-red-500', 'text-zinc-600'];
+
+// Live-lookup helper so listeners survive across diff-and-patch renders
+function _segByRow(row) {
+    const id = parseInt(row.dataset.segId, 10);
+    return state.segments.find(s => s.id === id);
+}
+
+function _createSegmentRow(seg) {
+    const row = document.createElement('div');
+    row.dataset.segId = String(seg.id);
+    row.className = 'flex items-center gap-3 px-3 py-2 rounded hover:bg-zinc-800 cursor-pointer';
+    row.innerHTML = ROW_TEMPLATE;
+
+    // Click row → seek + select (skip when click target is input/select/button)
+    row.addEventListener('click', (e) => {
+        if (['INPUT', 'SELECT'].includes(e.target.tagName) || e.target.closest('button')) return;
+        const s = _segByRow(row);
+        if (!s) return;
+        state.selectedId = s.id;
+        video.currentTime = timeOfFrame(s.start_frame);
+        renderLanes();
+        renderSegmentList();
+    });
+    // Change skill via dropdown
+    const sel = row.querySelector('[data-action="change-skill"]');
+    sel.addEventListener('change', (e) => {
+        const s = _segByRow(row);
+        if (!s || e.target.value === s.skill_id) return;
+        pushUndoSnapshot?.();
+        s.skill_id = e.target.value;
+        renderLanes();
+        renderSegmentList();
+        setDirty(true);
+        showToast(`Changed to ${e.target.value}`, 'success');
+    });
+    sel.addEventListener('click', (e) => e.stopPropagation());
+    // Inline-edit start / end frames
+    row.querySelectorAll('input[data-field]').forEach(inp => {
+        inp.addEventListener('change', () => {
+            const s = _segByRow(row);
+            if (!s) return;
+            const field = inp.dataset.field;
+            const val = parseInt(inp.value, 10);
+            if (isNaN(val) || val < 0) { inp.value = s[field]; return; }
+            const prev = s[field];
+            s[field] = val;
+            if (s.start_frame >= s.end_frame) {
+                showToast('起点必须早于终点', 'error');
+                s[field] = prev;
+                inp.value = prev;
+                return;
+            }
+            renderLanes();
+            renderSegmentList();
+            setDirty(true);
+        });
+    });
+    // Success toggle
+    row.querySelector('[data-action="toggle-success"]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const s = _segByRow(row);
+        if (!s) return;
+        s.success = s.success === null ? true : s.success === true ? false : null;
+        renderSegmentList();
+        setDirty(true);
+    });
+    // Delete
+    row.querySelector('[data-action="delete"]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const s = _segByRow(row);
+        if (!s) return;
+        pushUndoSnapshot?.();
+        state.segments = state.segments.filter(x => x.id !== s.id);
+        if (state.selectedId === s.id) state.selectedId = null;
+        renderLanes();
+        renderSegmentList();
+        setDirty(true);
+        showToast(`Deleted ${s.skill_id} — 按 Z 撤销 (press Z to undo)`);
+    });
+    return row;
+}
+
+function _patchSegmentRow(row, seg, iouMatch) {
+    // Selection ring (compose with base classes — no innerHTML thrash)
+    const isSelected = seg.id === state.selectedId;
+    row.classList.toggle('bg-zinc-800', isSelected);
+    row.classList.toggle('ring-1', isSelected);
+    row.classList.toggle('ring-accent', isSelected);
+
+    const skill = SKILLS.find(s => s.id === seg.skill_id) || SKILLS[SKILLS.length - 1];
+    row.querySelector('.skill-dot').style.background = skill.color;
+
+    const sel = row.querySelector('[data-action="change-skill"]');
+    if (sel.value !== seg.skill_id) sel.value = seg.skill_id;
+
+    const startInp = row.querySelector('input[data-field="start_frame"]');
+    const endInp = row.querySelector('input[data-field="end_frame"]');
+    // Don't stomp on the user actively typing into the input
+    if (document.activeElement !== startInp) startInp.value = seg.start_frame;
+    if (document.activeElement !== endInp) endInp.value = seg.end_frame;
+
+    row.querySelector('.duration').innerHTML =
+        `· ${((seg.end_frame - seg.start_frame) / VIDEO_FPS).toFixed(2)}s ` +
+        `<span class="text-zinc-600">(${seg.end_frame - seg.start_frame}f)</span>`;
+
+    // IoU badge
+    const iouEl = row.querySelector('.iou-badge');
+    if (iouMatch && GOLD_SEGMENTS.length) {
+        const cls = iouBadgeClass(iouMatch.iou, !!iouMatch.gold);
+        const label = iouMatch.gold ? `IoU ${iouMatch.iou.toFixed(2)}` : 'no gold';
+        iouEl.className = `iou-badge ml-2 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium ring-1 ${cls}`;
+        iouEl.textContent = label;
+        iouEl.title = iouMatch.gold
+            ? `vs gold ${iouMatch.gold.skill_id} [${iouMatch.gold.start_frame}, ${iouMatch.gold.end_frame}): IoU = ${iouMatch.iou.toFixed(3)}`
+            : `No gold reference for ${seg.skill_id}`;
+        iouEl.style.display = '';
+    } else {
+        iouEl.style.display = 'none';
+    }
+
+    // Success state — 3-state icon + color class
+    const successBtn = row.querySelector('[data-action="toggle-success"]');
+    successBtn.textContent = seg.success === true ? '✓' : seg.success === false ? '✗' : '—';
+    SUCCESS_COLOR_CLASSES.forEach(c => successBtn.classList.remove(c));
+    successBtn.classList.add(
+        seg.success === true ? 'text-emerald-500'
+        : seg.success === false ? 'text-red-500'
+        : 'text-zinc-600'
+    );
+}
+
 function renderSegmentList() {
     segCount.textContent = `(${state.segments.length})`;
     renderIouSummary();
     if (state.segments.length === 0) {
-        segmentListEl.innerHTML = `
-            <div class="empty-state flex flex-col items-center justify-center py-8 text-zinc-500">
-                <div class="w-12 h-12 mb-3 rounded-full bg-zinc-800/60 ring-1 ring-zinc-700 flex items-center justify-center text-zinc-600">
-                    <i class="fa fa-pencil-square-o text-xl"></i>
-                </div>
-                <p class="text-sm">还没有片段</p>
-                <p class="text-xs text-zinc-600 mt-1">
-                    按 <kbd class="px-1.5 py-0.5 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd>
-                    在视频上标记起点和终点
-                </p>
-            </div>
-        `;
+        // Drop all rows; show empty state
+        rowByIdMap.forEach(row => row.remove());
+        rowByIdMap.clear();
+        if (!segmentListEl.querySelector('.empty-state')) {
+            segmentListEl.innerHTML = EMPTY_STATE_HTML;
+        }
         return;
     }
-    const iouMatches = computeIouMatches();
-    segmentListEl.innerHTML = '';
-    // Sort by start_frame for display; mutating state.segments order would mess with .id sequencing
-    const sorted = state.segments.slice().sort((a, b) => a.start_frame - b.start_frame);
-    sorted.forEach(seg => {
-        const skill = SKILLS.find(s => s.id === seg.skill_id) || SKILLS[SKILLS.length - 1];
-        const row = document.createElement('div');
-        const selRing = seg.id === state.selectedId ? 'bg-zinc-800 ring-1 ring-accent' : '';
-        row.className = `flex items-center gap-3 px-3 py-2 rounded hover:bg-zinc-800 cursor-pointer ${selRing}`;
-        const successIcon = seg.success === true ? '✓' : seg.success === false ? '✗' : '—';
-        const successColor = seg.success === true ? 'text-emerald-500' : seg.success === false ? 'text-red-500' : 'text-zinc-600';
-        const skillOptions = SKILLS.map(s =>
-            `<option value="${s.id}" ${s.id === seg.skill_id ? 'selected' : ''}>${s.id}</option>`
-        ).join('');
-        row.innerHTML = `
-            <span class="inline-block w-3 h-3 rounded-full flex-shrink-0" style="background:${skill.color}"></span>
-            <select data-action="change-skill"
-                    class="skill-select bg-transparent text-sm w-24 px-1.5 py-0.5 rounded
-                           hover:bg-zinc-800 focus:bg-zinc-800
-                           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
-                           cursor-pointer transition border-none appearance-none"
-                    title="Change skill — Shift+1–5 also works when this segment is selected">
-                ${skillOptions}
-            </select>
-            <span class="font-mono text-xs text-zinc-400 tabular-nums">
-                <input type="number" data-field="start_frame" value="${seg.start_frame}" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
-                →
-                <input type="number" data-field="end_frame" value="${seg.end_frame}" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
-            </span>
-            <span class="ml-2 font-mono text-xs text-zinc-500 tabular-nums">
-                · ${((seg.end_frame - seg.start_frame) / VIDEO_FPS).toFixed(2)}s
-                <span class="text-zinc-600">(${seg.end_frame - seg.start_frame}f)</span>
-            </span>
-            ${(() => {
-                const m = iouMatches.get(seg.id);
-                if (!m) return '';
-                const cls = iouBadgeClass(m.iou, !!m.gold);
-                const tip = m.gold
-                    ? `vs gold ${m.gold.skill_id} [${m.gold.start_frame}, ${m.gold.end_frame}): IoU = ${m.iou.toFixed(3)}`
-                    : `No gold reference for ${seg.skill_id}`;
-                const label = m.gold ? `IoU ${m.iou.toFixed(2)}` : 'no gold';
-                return `<span class="ml-2 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium ring-1 ${cls}" title="${tip}">${label}</span>`;
-            })()}
-            <button data-action="toggle-success" class="ml-2 w-7 h-7 flex items-center justify-center rounded text-sm ${successColor} hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition" title="success / fail / unknown">
-                ${successIcon}
-            </button>
-            <button data-action="delete" class="ml-auto w-7 h-7 flex items-center justify-center rounded text-zinc-500 hover:bg-zinc-700 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition" title="Delete">
-                <i class="fa fa-times"></i>
-            </button>
-        `;
-        // Click row → seek + select (but not when clicking on input or button)
-        row.addEventListener('click', (e) => {
-            if (e.target.tagName === 'INPUT' || e.target.closest('button')) return;
-            state.selectedId = seg.id;
-            video.currentTime = timeOfFrame(seg.start_frame);
-            renderLanes();
-            renderSegmentList();
-        });
-        // Inline edits on start/end
-        row.querySelectorAll('input[data-field]').forEach(inp => {
-            inp.addEventListener('change', () => {
-                const field = inp.dataset.field;
-                const val = parseInt(inp.value, 10);
-                if (isNaN(val) || val < 0) { inp.value = seg[field]; return; }
-                const prev = seg[field];
-                seg[field] = val;
-                if (seg.start_frame >= seg.end_frame) {
-                    showToast('起点必须早于终点', 'error');
-                    seg[field] = prev;   // revert
-                    inp.value = prev;
-                    return;
-                }
-                renderLanes();
-                renderSegmentList();
-                setDirty(true);
-            });
-        });
-        // Success toggle: cycles null → true → false → null
-        // Change skill via dropdown
-        row.querySelector('[data-action="change-skill"]').addEventListener('change', (e) => {
-            const newSkill = e.target.value;
-            if (newSkill === seg.skill_id) return;
-            pushUndoSnapshot?.();
-            seg.skill_id = newSkill;
-            renderLanes();
-            renderSegmentList();
-            setDirty(true);
-            showToast(`Changed to ${newSkill}`, 'success');
-        });
-        // Stop propagation so clicking the select doesn't trigger row click (seek)
-        row.querySelector('[data-action="change-skill"]').addEventListener('click', (e) => {
-            e.stopPropagation();
-        });
+    // Drop the empty-state node if present
+    const empty = segmentListEl.querySelector('.empty-state');
+    if (empty) empty.remove();
 
-        row.querySelector('[data-action="toggle-success"]').addEventListener('click', (e) => {
-            e.stopPropagation();
-            seg.success = seg.success === null ? true
-                        : seg.success === true ? false
-                        : null;
-            renderSegmentList();
-            setDirty(true);
-        });
-        // Delete
-        row.querySelector('[data-action="delete"]').addEventListener('click', (e) => {
-            e.stopPropagation();
-            pushUndoSnapshot?.();   // capture for Z-undo if available
-            state.segments = state.segments.filter(s => s.id !== seg.id);
-            if (state.selectedId === seg.id) state.selectedId = null;
-            renderLanes();
-            renderSegmentList();
-            setDirty(true);
-            showToast(`Deleted ${seg.skill_id} — 按 Z 撤销 (press Z to undo)`);
-        });
+    const iouMatches = computeIouMatches();
+    const sorted = state.segments.slice().sort((a, b) => a.start_frame - b.start_frame);
+    const touched = new Set();
+    sorted.forEach(seg => {
+        touched.add(seg.id);
+        let row = rowByIdMap.get(seg.id);
+        if (!row) {
+            row = _createSegmentRow(seg);
+            rowByIdMap.set(seg.id, row);
+        }
+        _patchSegmentRow(row, seg, iouMatches.get(seg.id));
+        // Reorder: appendChild moves an existing node to the end, preserving listeners
         segmentListEl.appendChild(row);
+    });
+    // Remove orphans (segments deleted since last render)
+    rowByIdMap.forEach((row, id) => {
+        if (!touched.has(id)) {
+            row.remove();
+            rowByIdMap.delete(id);
+        }
     });
 }
 
+// Legacy block below is now dead — left as a no-op forEach to avoid touching
+// the surrounding renderSegmentList → loadExisting wiring. Removed by the
+// fallthrough delete in the cleanup below.
 renderSegmentList();
 console.log('embodied.js: segment list ready');
 
