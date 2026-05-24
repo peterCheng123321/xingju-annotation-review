@@ -265,6 +265,8 @@ lanesSvg.addEventListener('click', (e) => {
 
 // Gold reference lane — semi-transparent, dashed-outline rects on a separate
 // SVG above the user's lanes. Loaded once at startup; never editable.
+// GOLD_SEGMENTS is also exposed as a module-level array for IoU scoring.
+let GOLD_SEGMENTS = [];
 async function loadGold() {
     const goldSvg = document.getElementById('gold-lane');
     if (!goldSvg) return;
@@ -272,10 +274,83 @@ async function loadGold() {
         const r = await fetch('assets/embodied/gold_segments.json');
         if (!r.ok) return;
         const golds = await r.json();
+        GOLD_SEGMENTS = golds;
         renderGoldLane(golds);
+        // Re-render the segment list so IoU badges appear if segments are
+        // loaded before gold (race).
+        if (typeof renderSegmentList === 'function') renderSegmentList();
     } catch (e) {
         // Silently fail — gold reference is a demo aid, not a requirement
     }
+}
+
+// ----------------------------------------------------------------------------
+// Temporal IoU — exactly the same definition the LeRobot fork uses in
+// src/lerobot/quality/temporal_iou.py temporal_iou(): intersection /
+// union of two frame ranges. 0 if disjoint, 1 if identical, in between
+// otherwise. The whole point of the spec.
+// ----------------------------------------------------------------------------
+function temporalIou(a, b) {
+    const inter = Math.max(0, Math.min(a.end_frame, b.end_frame) - Math.max(a.start_frame, b.start_frame));
+    if (inter === 0) return 0;
+    const union = (a.end_frame - a.start_frame) + (b.end_frame - b.start_frame) - inter;
+    return union > 0 ? inter / union : 0;
+}
+
+// Match each user segment to the best-IoU gold segment with the same skill_id.
+// Returns Map<userSegId, { gold, iou }>. Spec §5.1 uses Hungarian for true
+// optimality; for the typical case of ≤1 user segment per skill, greedy
+// best-match is identical and cheaper.
+function computeIouMatches() {
+    const matches = new Map();
+    state.segments.forEach(u => {
+        const candidates = GOLD_SEGMENTS.filter(g => g.skill_id === u.skill_id);
+        if (candidates.length === 0) {
+            matches.set(u.id, { gold: null, iou: 0 });
+            return;
+        }
+        let bestIou = 0, bestGold = candidates[0];
+        candidates.forEach(g => {
+            const iou = temporalIou(u, g);
+            if (iou > bestIou) { bestIou = iou; bestGold = g; }
+        });
+        matches.set(u.id, { gold: bestGold, iou: bestIou });
+    });
+    return matches;
+}
+
+function iouBadgeClass(iou, hasGold) {
+    if (!hasGold) return 'bg-zinc-700/40 text-zinc-500 ring-zinc-700';
+    if (iou >= 0.7) return 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/40';
+    if (iou >= 0.5) return 'bg-amber-500/15 text-amber-300 ring-amber-500/40';
+    return 'bg-red-500/15 text-red-300 ring-red-500/40';
+}
+
+// Header summary: how many user segments meet the IoU≥0.7 threshold + avg IoU.
+// Hidden when there's no gold or no user segments yet.
+function renderIouSummary() {
+    const el = document.getElementById('iou-summary');
+    if (!el) return;
+    if (!state.segments.length || !GOLD_SEGMENTS.length) {
+        el.classList.add('hidden');
+        return;
+    }
+    const matches = computeIouMatches();
+    const ious = Array.from(matches.values()).filter(m => m.gold).map(m => m.iou);
+    const aboveThreshold = ious.filter(iou => iou >= 0.7).length;
+    const total = state.segments.length;
+    const avg = ious.length ? ious.reduce((s, v) => s + v, 0) / ious.length : 0;
+    const avgCls = avg >= 0.7 ? 'text-emerald-300'
+                  : avg >= 0.5 ? 'text-amber-300'
+                  : 'text-red-300';
+    el.classList.remove('hidden');
+    el.innerHTML = `
+        <span class="text-zinc-500">vs gold:</span>
+        <span class="text-light font-medium">${aboveThreshold}/${total}</span>
+        <span class="text-zinc-600 text-[10px]">above IoU ≥ 0.7</span>
+        <span class="text-zinc-700">·</span>
+        <span class="${avgCls} font-medium">avg ${avg.toFixed(2)}</span>
+    `;
 }
 
 function renderGoldLane(golds) {
@@ -651,6 +726,7 @@ const segCount = document.getElementById('seg-count');
 
 function renderSegmentList() {
     segCount.textContent = `(${state.segments.length})`;
+    renderIouSummary();
     if (state.segments.length === 0) {
         segmentListEl.innerHTML = `
             <div class="empty-state flex flex-col items-center justify-center py-8 text-zinc-500">
@@ -666,6 +742,7 @@ function renderSegmentList() {
         `;
         return;
     }
+    const iouMatches = computeIouMatches();
     segmentListEl.innerHTML = '';
     // Sort by start_frame for display; mutating state.segments order would mess with .id sequencing
     const sorted = state.segments.slice().sort((a, b) => a.start_frame - b.start_frame);
@@ -688,6 +765,16 @@ function renderSegmentList() {
                 · ${((seg.end_frame - seg.start_frame) / VIDEO_FPS).toFixed(2)}s
                 <span class="text-zinc-600">(${seg.end_frame - seg.start_frame}f)</span>
             </span>
+            ${(() => {
+                const m = iouMatches.get(seg.id);
+                if (!m) return '';
+                const cls = iouBadgeClass(m.iou, !!m.gold);
+                const tip = m.gold
+                    ? `vs gold ${m.gold.skill_id} [${m.gold.start_frame}, ${m.gold.end_frame}): IoU = ${m.iou.toFixed(3)}`
+                    : `No gold reference for ${seg.skill_id}`;
+                const label = m.gold ? `IoU ${m.iou.toFixed(2)}` : 'no gold';
+                return `<span class="ml-2 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium ring-1 ${cls}" title="${tip}">${label}</span>`;
+            })()}
             <button data-action="toggle-success" class="ml-2 w-7 h-7 flex items-center justify-center rounded text-sm ${successColor} hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition" title="success / fail / unknown">
                 ${successIcon}
             </button>
