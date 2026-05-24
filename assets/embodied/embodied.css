@@ -87,6 +87,18 @@ button {
 #scrub-bar { transition: height 0.12s ease; }
 #scrub-bar:hover { height: 0.6rem; }
 
+/* === Skill-change <select> styling: hide native arrow, dark dropdown options === */
+.skill-select {
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M0 0l5 6 5-6z' fill='%2371717a'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 4px center;
+    padding-right: 18px;
+}
+.skill-select option {
+    background-color: #18181b;
+    color: #fafafa;
+}
+
 /* Segment label legibility: dark stroke + subtle shadow so white labels
    stay readable on light skill colors (amber, sky) and saturated colors
    (emerald, violet) without per-color logic. paint-order:stroke renders

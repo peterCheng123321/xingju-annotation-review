@@ -158,18 +158,41 @@ function setActiveSkill(skillId) {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-    const n = parseInt(e.key, 10);
-    if (n >= 1 && n <= SKILLS.length) {
-        e.preventDefault();
-        setActiveSkill(SKILLS[n - 1].id);
-        // Brief flash on the activated pill so keyboard activation registers
-        // visually, not just via the .active ring transition.
-        const pill = palette.querySelectorAll('.skill-pill')[n - 1];
-        if (pill) {
-            pill.classList.add('flash');
-            setTimeout(() => pill.classList.remove('flash'), 240);
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    // Use e.code so Shift+1 doesn't get reported as "!" on US keyboards.
+    // e.code for "1" is always "Digit1" regardless of shift state.
+    const m = /^Digit([1-9])$/.exec(e.code);
+    if (!m) return;
+    const n = parseInt(m[1], 10);
+    if (n < 1 || n > SKILLS.length) return;
+    e.preventDefault();
+    const targetSkill = SKILLS[n - 1].id;
+
+    if (e.shiftKey) {
+        // Shift+1-5: reassign the selected segment's skill (Update operation)
+        const sel = state.segments.find(s => s.id === state.selectedId);
+        if (!sel) {
+            showToast('选中一个片段先 (select a segment first)', 'error');
+            return;
         }
+        if (sel.skill_id === targetSkill) return;
+        if (typeof pushUndoSnapshot === 'function') pushUndoSnapshot();
+        sel.skill_id = targetSkill;
+        renderLanes();
+        renderSegmentList();
+        setDirty(true);
+        showToast(`Changed selected segment to ${targetSkill}`, 'success');
+        return;
+    }
+
+    // Plain 1-5: set the active skill (for the next segment created)
+    setActiveSkill(targetSkill);
+    // Brief flash on the activated pill so keyboard activation registers
+    // visually, not just via the .active ring transition.
+    const pill = palette.querySelectorAll('.skill-pill')[n - 1];
+    if (pill) {
+        pill.classList.add('flash');
+        setTimeout(() => pill.classList.remove('flash'), 240);
     }
 });
 
@@ -753,9 +776,19 @@ function renderSegmentList() {
         row.className = `flex items-center gap-3 px-3 py-2 rounded hover:bg-zinc-800 cursor-pointer ${selRing}`;
         const successIcon = seg.success === true ? '✓' : seg.success === false ? '✗' : '—';
         const successColor = seg.success === true ? 'text-emerald-500' : seg.success === false ? 'text-red-500' : 'text-zinc-600';
+        const skillOptions = SKILLS.map(s =>
+            `<option value="${s.id}" ${s.id === seg.skill_id ? 'selected' : ''}>${s.id}</option>`
+        ).join('');
         row.innerHTML = `
-            <span class="inline-block w-3 h-3 rounded-full" style="background:${skill.color}"></span>
-            <span class="text-sm w-20">${seg.skill_id}</span>
+            <span class="inline-block w-3 h-3 rounded-full flex-shrink-0" style="background:${skill.color}"></span>
+            <select data-action="change-skill"
+                    class="skill-select bg-transparent text-sm w-24 px-1.5 py-0.5 rounded
+                           hover:bg-zinc-800 focus:bg-zinc-800
+                           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
+                           cursor-pointer transition border-none appearance-none"
+                    title="Change skill — Shift+1–5 also works when this segment is selected">
+                ${skillOptions}
+            </select>
             <span class="font-mono text-xs text-zinc-400 tabular-nums">
                 <input type="number" data-field="start_frame" value="${seg.start_frame}" class="w-14 bg-transparent border-b border-zinc-700 focus:border-accent outline-none text-right">
                 →
@@ -810,6 +843,22 @@ function renderSegmentList() {
             });
         });
         // Success toggle: cycles null → true → false → null
+        // Change skill via dropdown
+        row.querySelector('[data-action="change-skill"]').addEventListener('change', (e) => {
+            const newSkill = e.target.value;
+            if (newSkill === seg.skill_id) return;
+            pushUndoSnapshot?.();
+            seg.skill_id = newSkill;
+            renderLanes();
+            renderSegmentList();
+            setDirty(true);
+            showToast(`Changed to ${newSkill}`, 'success');
+        });
+        // Stop propagation so clicking the select doesn't trigger row click (seek)
+        row.querySelector('[data-action="change-skill"]').addEventListener('click', (e) => {
+            e.stopPropagation();
+        });
+
         row.querySelector('[data-action="toggle-success"]').addEventListener('click', (e) => {
             e.stopPropagation();
             seg.success = seg.success === null ? true
