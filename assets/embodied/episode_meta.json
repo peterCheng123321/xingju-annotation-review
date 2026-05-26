@@ -6,5 +6,6 @@
   "camera": "exterior_image_1_left",
   "robot": "Franka Emika Panda",
   "fps": 15,
+  "label_schema_id": "tabletop_manipulation",
   "total_frames": 167
 }

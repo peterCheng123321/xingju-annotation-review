@@ -58,6 +58,7 @@ logs/
 # 视频文件
 *.mp4
 !assets/embodied/demo_episode.mp4
+!assets/annotation/pedestrian-crossing-demo.mp4
 *.avi
 *.mov
 *.wmv
@@ -93,3 +94,9 @@ logs/
 # Embodied labeler — user data, but keep dir tracked
 backend/data/embodied/*
 !backend/data/embodied/.gitkeep
+
+# Local Claude/skills caches & artifacts
+.claude/settings.local.json
+.superpowers/
+*.bak
+test-results/

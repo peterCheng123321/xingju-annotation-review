@@ -701,17 +701,6 @@
             overflow: hidden;
         }
 
-        .stat-card::after {
-            content: "";
-            position: absolute;
-            inset: auto 1rem 1rem auto;
-            width: 3rem;
-            height: 3rem;
-            border-radius: 999px;
-            background: rgba(13, 79, 74, 0.05);
-            pointer-events: none;
-        }
-
         .task-card {
             display: flex;
             flex-direction: column;
@@ -730,6 +719,8 @@
         .annotation-workbench-shell {
             display: grid;
             gap: 1rem;
+            min-width: 0;
+            max-width: 100%;
         }
 
         .annotation-session-bar {
@@ -1004,6 +995,7 @@
             position: relative;
             min-height: 34rem;
             overflow: hidden;
+            user-select: none;
             background:
                 radial-gradient(circle at 48% 46%, rgba(26, 70, 104, 0.8), rgba(16, 38, 62, 0.96) 42%, #102338 78%),
                 linear-gradient(135deg, #12314d, #0e2438);
@@ -1059,6 +1051,7 @@
             position: absolute;
             top: 1rem;
             left: 1rem;
+            z-index: 4;
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
@@ -1074,6 +1067,7 @@
             position: absolute;
             top: 1rem;
             right: 1rem;
+            z-index: 4;
             display: inline-flex;
             border-radius: 999px;
             background: #2563eb;
@@ -1242,7 +1236,597 @@
             gap: 0.45rem;
         }
 
+        .annotation-mode-switcher {
+            display: grid;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            grid-template-columns: repeat(8, minmax(0, 1fr));
+            gap: 0.55rem;
+            border: 1px solid var(--crm-border);
+            border-radius: 0.75rem;
+            background: rgba(255, 255, 255, 0.78);
+            padding: 0.65rem;
+            box-shadow: var(--crm-shadow);
+        }
+
+        .annotation-mode-card {
+            display: grid;
+            min-width: 0;
+            min-height: 4rem;
+            align-content: center;
+            justify-items: center;
+            gap: 0.35rem;
+            border: 1px solid transparent;
+            border-radius: 0.6rem;
+            background: transparent;
+            color: var(--ds-ink-soft);
+            padding: 0.55rem 0.45rem;
+            font-size: 0.8rem;
+            font-weight: 750;
+            line-height: 1.2;
+            text-align: center;
+            transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+        }
+
+        .annotation-mode-card i {
+            color: #0d4f4a;
+            font-size: 1.05rem;
+        }
+
+        .annotation-mode-card.is-active {
+            border-color: rgba(13, 79, 74, 0.3);
+            background: rgba(13, 79, 74, 0.1);
+            color: #0a3d39;
+            box-shadow: inset 0 -3px 0 #0d4f4a;
+        }
+
+        .annotation-viewer.is-classification {
+            background:
+                linear-gradient(135deg, rgba(13, 79, 74, 0.86), rgba(30, 64, 175, 0.78)),
+                repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.12) 0 12px, transparent 12px 24px);
+        }
+
+        .annotation-viewer.is-detection {
+            background:
+                linear-gradient(180deg, rgba(125, 211, 252, 0.3), rgba(13, 79, 74, 0.16)),
+                linear-gradient(135deg, #dbeafe, #f8fafc);
+        }
+
+        .annotation-viewer.is-segmentation {
+            background:
+                radial-gradient(circle at 52% 48%, rgba(20, 184, 166, 0.22), transparent 20rem),
+                linear-gradient(135deg, #0f2f2d, #163f3c);
+        }
+
+        .annotation-viewer.is-keypoints {
+            background:
+                radial-gradient(circle at 44% 32%, rgba(59, 130, 246, 0.18), transparent 6rem),
+                linear-gradient(135deg, #f8fafc, #dbeafe);
+        }
+
+        .annotation-viewer.is-ocr {
+            background: #f8fafc;
+            color: #0f172a;
+        }
+
+        .annotation-viewer.is-video {
+            background: #020617;
+        }
+
+        .annotation-video-shell {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            background: #020617;
+        }
+
+        .annotation-platform-video-annotator {
+            color: #ffffff;
+        }
+
+        .annotation-video-player {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            width: 100%;
+            height: 100%;
+            background: #020617;
+            object-fit: cover;
+        }
+
+        .annotation-video-scrim {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background:
+                linear-gradient(180deg, rgba(2, 6, 23, 0.5), transparent 28%, transparent 68%, rgba(2, 6, 23, 0.64)),
+                linear-gradient(90deg, rgba(2, 6, 23, 0.28), transparent 24%, transparent 72%, rgba(2, 6, 23, 0.28));
+        }
+
+        .annotation-video-credit {
+            position: absolute;
+            left: 1rem;
+            top: 3.7rem;
+            z-index: 4;
+            max-width: min(28rem, calc(100% - 2rem));
+            border-radius: 999px;
+            background: rgba(2, 6, 23, 0.62);
+            color: rgba(255, 255, 255, 0.86);
+            padding: 0.35rem 0.65rem;
+            font-size: 0.72rem;
+            line-height: 1.25;
+            backdrop-filter: blur(8px);
+        }
+
+        .annotation-video-status {
+            position: absolute;
+            right: 1rem;
+            bottom: 6.45rem;
+            z-index: 5;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 999px;
+            background: rgba(2, 6, 23, 0.68);
+            color: rgba(255, 255, 255, 0.9);
+            padding: 0.38rem 0.7rem;
+            font-size: 0.72rem;
+            font-weight: 750;
+            line-height: 1.2;
+            backdrop-filter: blur(10px);
+        }
+
+        .annotation-video-status.is-playing {
+            background: rgba(13, 79, 74, 0.78);
+        }
+
+        .annotation-video-status.is-error {
+            background: rgba(127, 29, 29, 0.82);
+        }
+
+        .annotation-video-primary-controls,
+        .annotation-video-secondary-controls {
+            position: absolute;
+            z-index: 6;
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 0.85rem;
+            background: rgba(2, 6, 23, 0.72);
+            color: rgba(255, 255, 255, 0.9);
+            box-shadow: 0 16px 38px rgba(2, 6, 23, 0.28);
+            backdrop-filter: blur(12px);
+        }
+
+        .annotation-video-primary-controls {
+            left: 1rem;
+            right: 1rem;
+            bottom: 3.35rem;
+            justify-content: space-between;
+            min-height: 2.65rem;
+            padding: 0.55rem 0.7rem;
+        }
+
+        .annotation-video-secondary-controls {
+            left: 1rem;
+            top: 4.85rem;
+            max-width: min(32rem, calc(100% - 2rem));
+            flex-wrap: wrap;
+            padding: 0.42rem 0.6rem;
+            font-size: 0.72rem;
+            line-height: 1.25;
+        }
+
+        .annotation-video-time {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+            font-size: 0.78rem;
+            font-weight: 650;
+            white-space: nowrap;
+        }
+
+        .annotation-video-source-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            min-width: 0;
+            color: rgba(255, 255, 255, 0.78);
+            font-size: 0.72rem;
+            font-weight: 650;
+        }
+
+        .annotation-video-source-status strong {
+            color: rgba(255, 255, 255, 0.92);
+            font-weight: 780;
+        }
+
+        .annotation-video-control-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            min-width: 0;
+        }
+
+        .annotation-video-open-full,
+        .annotation-video-retry {
+            display: inline-flex;
+            min-height: 2rem;
+            align-items: center;
+            justify-content: center;
+            gap: 0.38rem;
+            border-radius: 0.65rem;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.1);
+            color: rgba(255, 255, 255, 0.92);
+            padding: 0.36rem 0.62rem;
+            font-size: 0.72rem;
+            font-weight: 760;
+            line-height: 1.2;
+            text-decoration: none;
+            transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+        }
+
+        .annotation-video-open-full:hover,
+        .annotation-video-retry:hover {
+            border-color: rgba(255, 255, 255, 0.32);
+            background: rgba(255, 255, 255, 0.16);
+            transform: translateY(-1px);
+        }
+
+        .annotation-video-retry {
+            display: none;
+        }
+
+        .annotation-video-shell.has-error .annotation-video-retry {
+            display: inline-flex;
+        }
+
+        .annotation-video-shell.has-error .annotation-video-open-full {
+            border-color: rgba(255, 255, 255, 0.28);
+        }
+
+        .annotation-interaction-surface {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        .annotation-viewer.is-classification .annotation-interaction-surface {
+            pointer-events: none;
+        }
+
+        .annotation-viewer.is-video .annotation-interaction-surface,
+        .annotation-viewer.is-detection .annotation-interaction-surface,
+        .annotation-viewer.is-segmentation .annotation-interaction-surface,
+        .annotation-viewer.is-keypoints .annotation-interaction-surface {
+            bottom: 6.9rem;
+        }
+
+        .annotation-viewer.is-pointcloud {
+            background:
+                radial-gradient(circle at 30% 28%, rgba(45, 212, 191, 0.35), transparent 4px),
+                radial-gradient(circle at 58% 44%, rgba(96, 165, 250, 0.36), transparent 4px),
+                radial-gradient(circle at 72% 63%, rgba(251, 191, 36, 0.32), transparent 4px),
+                linear-gradient(135deg, #0f172a, #193b3a);
+            background-size: auto, auto, auto, auto;
+        }
+
+        .annotation-viewer.is-medical {
+            background:
+                radial-gradient(circle at 48% 46%, rgba(26, 70, 104, 0.8), rgba(16, 38, 62, 0.96) 42%, #102338 78%),
+                linear-gradient(135deg, #12314d, #0e2438);
+        }
+
+        .annotation-demo-asset {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            width: 100%;
+            height: 100%;
+            background: #f8fafc;
+            object-fit: cover;
+        }
+
+        .annotation-demo-asset.is-contain {
+            object-fit: contain;
+            padding: 1.5rem;
+        }
+
+        .annotation-demo-source {
+            position: absolute;
+            left: 1rem;
+            bottom: 1rem;
+            z-index: 2;
+            max-width: min(24rem, calc(100% - 2rem));
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.62);
+            color: rgba(255, 255, 255, 0.86);
+            padding: 0.32rem 0.6rem;
+            font-size: 0.7rem;
+            font-weight: 650;
+            line-height: 1.25;
+            backdrop-filter: blur(8px);
+        }
+
+        .annotation-classification-panel {
+            position: absolute;
+            right: 1rem;
+            bottom: 1rem;
+            z-index: 4;
+            display: grid;
+            width: min(22rem, calc(100% - 2rem));
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.55rem;
+            border-radius: 0.85rem;
+            background: rgba(255, 255, 255, 0.88);
+            padding: 0.75rem;
+            box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+            backdrop-filter: blur(10px);
+        }
+
+        .annotation-object {
+            position: absolute;
+            z-index: 3;
+            border: 2px solid var(--annotation-color, #0d4f4a);
+            border-radius: 0.45rem;
+            background: color-mix(in srgb, var(--annotation-color, #0d4f4a) 18%, transparent);
+            color: white;
+            cursor: pointer;
+            transition: box-shadow 180ms ease, transform 180ms ease;
+        }
+
+        .annotation-object.is-selected {
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.8), 0 12px 24px rgba(15, 23, 42, 0.22);
+            transform: translateY(-1px);
+        }
+
+        .annotation-object-label {
+            position: absolute;
+            left: -2px;
+            top: -2rem;
+            border-radius: 999px;
+            background: var(--annotation-color, #0d4f4a);
+            color: white;
+            padding: 0.28rem 0.55rem;
+            font-size: 0.72rem;
+            font-weight: 800;
+            white-space: nowrap;
+        }
+
+        .annotation-polygon {
+            position: absolute;
+            inset: auto;
+            clip-path: polygon(var(--polygon-points));
+            background: color-mix(in srgb, var(--annotation-color, #14b8a6) 28%, transparent);
+            border: 2px solid var(--annotation-color, #14b8a6);
+        }
+
+        .annotation-keypoint,
+        .annotation-point {
+            position: absolute;
+            width: 0.95rem;
+            height: 0.95rem;
+            border: 2px solid white;
+            border-radius: 999px;
+            background: var(--annotation-color, #2563eb);
+            box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.18);
+            transform: translate(-50%, -50%);
+        }
+
+        .annotation-keypoint span {
+            position: absolute;
+            left: 1rem;
+            top: -0.35rem;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.74);
+            color: white;
+            padding: 0.18rem 0.45rem;
+            font-size: 0.68rem;
+            white-space: nowrap;
+        }
+
+        .annotation-document-page {
+            position: absolute;
+            inset: 2rem clamp(1rem, 8vw, 6rem);
+            border-radius: 0.45rem;
+            background: white;
+            box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+            padding: 2rem;
+        }
+
+        .annotation-document-line {
+            height: 0.72rem;
+            border-radius: 999px;
+            background: #dbe3ea;
+            margin-bottom: 0.8rem;
+        }
+
+        .annotation-video-timeline,
+        .annotation-pointcloud-views {
+            display: grid;
+            gap: 0.6rem;
+            padding: 1rem;
+        }
+
+        .annotation-viewer.is-video .annotation-video-timeline {
+            position: absolute;
+            left: 1rem;
+            right: 1rem;
+            bottom: 3.6rem;
+            z-index: 4;
+            pointer-events: none;
+            padding: 0;
+        }
+
+        @media (max-width: 640px) {
+            .annotation-viewer.is-video .annotation-ai-badge {
+                display: none;
+            }
+
+            .annotation-video-credit {
+                top: 3.55rem;
+                font-size: 0.68rem;
+            }
+
+            .annotation-video-status {
+                right: 0.75rem;
+                bottom: 6.4rem;
+                max-width: calc(100% - 1.5rem);
+            }
+
+            .annotation-video-primary-controls {
+                left: 0.75rem;
+                right: 0.75rem;
+                bottom: 3.25rem;
+                flex-wrap: wrap;
+            }
+
+            .annotation-video-secondary-controls {
+                left: 0.75rem;
+                top: 4.55rem;
+                max-width: calc(100% - 1.5rem);
+            }
+
+            .annotation-classification-panel {
+                left: 1rem;
+                right: 1rem;
+                bottom: 4.4rem;
+                width: auto;
+            }
+        }
+
+        .annotation-timeline-track {
+            position: relative;
+            height: 3rem;
+            border-radius: 0.55rem;
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+        }
+
+        .annotation-timeline-segment {
+            position: absolute;
+            top: 0.55rem;
+            bottom: 0.55rem;
+            border-radius: 999px;
+            background: var(--annotation-color, #14b8a6);
+        }
+
+        .annotation-pointcloud-panel {
+            min-height: 8.2rem;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 0.65rem;
+            background:
+                linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+                linear-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+            background-size: 28px 28px;
+        }
+
+        .annotation-inspector-list,
+        .annotation-history-log {
+            display: grid;
+            gap: 0.55rem;
+        }
+
+        .annotation-list-item {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 0.6rem;
+            align-items: center;
+            border: 1px solid rgba(13, 79, 74, 0.12);
+            border-radius: 0.55rem;
+            background: rgba(13, 79, 74, 0.05);
+            padding: 0.65rem;
+            text-align: left;
+        }
+
+        .annotation-list-item.is-selected {
+            border-color: rgba(13, 79, 74, 0.32);
+            background: rgba(13, 79, 74, 0.12);
+        }
+
+        .annotation-field-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.65rem;
+        }
+
+        .annotation-review-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+            gap: 1rem;
+        }
+
+        .annotation-review-panel {
+            border: 1px solid var(--crm-border);
+            border-radius: 0.75rem;
+            background: rgba(255, 255, 255, 0.9);
+            box-shadow: var(--crm-shadow);
+            padding: 1rem;
+        }
+
+        .annotation-review-panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            margin-bottom: 0.8rem;
+        }
+
+        .annotation-export-preview {
+            min-height: 12rem;
+            max-height: 18rem;
+            overflow: auto;
+            border: 1px solid rgba(13, 79, 74, 0.12);
+            border-radius: 0.55rem;
+            background: #0f172a;
+            color: #dbeafe;
+            padding: 0.8rem;
+            font-size: 0.78rem;
+            line-height: 1.45;
+            white-space: pre-wrap;
+        }
+
+        .annotation-action-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.55rem;
+        }
+
+        .annotation-empty-state {
+            border: 1px dashed rgba(13, 79, 74, 0.24);
+            border-radius: 0.65rem;
+            background: rgba(13, 79, 74, 0.05);
+            padding: 0.85rem;
+            color: var(--ds-ink-soft);
+            font-size: 0.84rem;
+            line-height: 1.5;
+        }
+
+        .dark .annotation-mode-switcher,
+        .dark .annotation-review-panel {
+            background: rgba(15, 23, 42, 0.76);
+        }
+
+        .dark .annotation-mode-card.is-active,
+        .dark .annotation-list-item.is-selected {
+            color: #7dd3c7;
+            background: rgba(13, 79, 74, 0.2);
+        }
+
         @media (max-width: 1180px) {
+            .annotation-mode-switcher {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+
             .annotation-session-bar {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
@@ -1261,19 +1845,32 @@
         }
 
         @media (max-width: 720px) {
+            .annotation-mode-switcher {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                width: min(100%, calc(100vw - 6rem));
+                max-width: min(100%, calc(100vw - 6rem));
+            }
+
             .annotation-session-bar,
             .annotation-stepper,
             .annotation-queue-strip {
                 grid-template-columns: 1fr;
+                width: min(100%, calc(100vw - 6rem));
+                max-width: min(100%, calc(100vw - 6rem));
+                min-width: 0;
             }
 
             .annotation-layout {
                 grid-template-columns: 1fr;
+                width: min(100%, calc(100vw - 6rem));
+                max-width: min(100%, calc(100vw - 6rem));
+                min-width: 0;
             }
 
             .annotation-tool-rail {
                 flex-direction: row;
                 overflow-x: auto;
+                max-width: 100%;
             }
 
             .annotation-tool-button {
@@ -1282,12 +1879,40 @@
 
             .annotation-viewer {
                 min-height: 26rem;
+                max-width: 100%;
             }
 
             .annotation-canvas-topbar,
             .annotation-canvas-footer {
                 align-items: stretch;
                 flex-direction: column;
+            }
+
+            .annotation-canvas-shell,
+            .annotation-inspector {
+                width: min(100%, calc(100vw - 6rem));
+                max-width: min(100%, calc(100vw - 6rem));
+                min-width: 0;
+            }
+
+            .annotation-action-row,
+            .annotation-canvas-footer > .btn-primary {
+                width: 100%;
+            }
+
+            .annotation-action-row > button,
+            .annotation-canvas-footer > .btn-primary {
+                justify-content: center;
+                min-width: 0;
+            }
+
+            .annotation-demo-asset.is-contain {
+                padding: 0.75rem;
+            }
+
+            .annotation-review-grid,
+            .annotation-field-grid {
+                grid-template-columns: 1fr;
             }
         }
 
@@ -3561,9 +4186,9 @@
                 <div class="mb-6">
                     <div class="section-header">
                         <div>
-                            <p class="ds-eyebrow">医学标注 · Annotation Studio</p>
+                            <p class="ds-eyebrow">多任务标注 · Annotation Studio</p>
                             <h2 class="text-2xl font-bold mb-2">标注工作台</h2>
-                            <p class="text-gray-600 dark:text-gray-400">医生只需确认 AI 标出的肿瘤边界、补充必要医学属性，然后提交复核。</p>
+                            <p class="text-gray-600 dark:text-gray-400">按任务类型切换标注器；默认医学影像任务为肿瘤边界复核，每个模式只展示当前任务必须使用的工具、标签和质检规则。</p>
                         </div>
                         <button class="btn-outline section-primary-action" data-action="annotation-open-issues">
                             <i class="fa fa-exclamation-circle"></i>查看待处理问题
@@ -3572,142 +4197,75 @@
                 </div>
 
                 <div class="annotation-workbench-shell">
-                    <div class="annotation-session-bar">
-                        <div class="annotation-session-card is-primary">
-                            <span class="annotation-card-label">CURRENT TASK</span>
-                            <strong>肿瘤边界复核</strong>
-                            <p>医疗 CT 肺部横断面，当前样本 CT-2025-001。</p>
-                        </div>
-                        <div class="annotation-session-card">
-                            <span class="annotation-card-label">进度</span>
-                            <strong class="ds-num">1245 / 2500</strong>
-                            <p>已自动保存草稿，当前批次完成 49.8%。</p>
-                        </div>
-                        <div class="annotation-session-card">
-                            <span class="annotation-card-label">需要医生判断</span>
-                            <strong class="ds-num">2 项</strong>
-                            <p>边界是否完整，密度类型是否正确。</p>
-                        </div>
-                        <div class="annotation-session-card">
-                            <span class="annotation-card-label">质量状态</span>
-                            <strong>可提交</strong>
-                            <p>关键字段已填写，仍可补充备注。</p>
-                        </div>
+                    <div id="annotation-mode-switcher" class="annotation-mode-switcher" aria-label="选择标注任务类型">
+                        <button class="annotation-mode-card" data-action="annotation-set-mode" data-mode="classification" type="button">
+                            <i class="fa fa-tags"></i><span>图像分类</span>
+                        </button>
+                        <button class="annotation-mode-card" data-action="annotation-set-mode" data-mode="object-detection" type="button">
+                            <i class="fa fa-object-group"></i><span>目标检测</span>
+                        </button>
+                        <button class="annotation-mode-card" data-action="annotation-set-mode" data-mode="segmentation" type="button">
+                            <i class="fa fa-paint-brush"></i><span>语义分割</span>
+                        </button>
+                        <button class="annotation-mode-card" data-action="annotation-set-mode" data-mode="keypoints" type="button">
+                            <i class="fa fa-share-alt"></i><span>关键点</span>
+                        </button>
+                        <button class="annotation-mode-card" data-action="annotation-set-mode" data-mode="ocr-document" type="button">
+                            <i class="fa fa-file-text-o"></i><span>OCR 文档</span>
+                        </button>
+                        <button class="annotation-mode-card" data-action="annotation-set-mode" data-mode="video" type="button">
+                            <i class="fa fa-film"></i><span>视频标注</span>
+                        </button>
+                        <button class="annotation-mode-card" data-action="annotation-set-mode" data-mode="3d-point-cloud" type="button">
+                            <i class="fa fa-cube"></i><span>3D 点云</span>
+                        </button>
+                        <button class="annotation-mode-card is-active" data-action="annotation-set-mode" data-mode="medical-imaging" type="button">
+                            <i class="fa fa-heartbeat"></i><span>医学影像</span>
+                        </button>
                     </div>
 
-                    <div class="annotation-stepper" aria-label="标注工作流程">
-                        <div class="annotation-step">
-                            <span>1</span>
-                            <div>
-                                <strong>看 AI 标出的区域</strong>
-                                <p>先确认红色边界是否覆盖病灶。</p>
-                            </div>
-                        </div>
-                        <div class="annotation-step">
-                            <span>2</span>
-                            <div>
-                                <strong>必要时微调</strong>
-                                <p>只用补边界、擦除和测量三个常用动作。</p>
-                            </div>
-                        </div>
-                        <div class="annotation-step">
-                            <span>3</span>
-                            <div>
-                                <strong>提交给质检</strong>
-                                <p>保存草稿不会交付，提交后进入复核队列。</p>
-                            </div>
-                        </div>
-                    </div>
-
+                    <div id="annotation-session-bar" class="annotation-session-bar" aria-label="当前标注任务概览"></div>
+                    <div id="annotation-stepper" class="annotation-stepper" aria-label="标注工作流程"></div>
                     <div id="annotation-context-strip" class="annotation-queue-strip" aria-label="当前任务上下文"></div>
 
                     <div class="annotation-layout">
-                        <nav class="annotation-tool-rail" aria-label="常用标注工具">
+                        <nav id="annotation-tool-rail" class="annotation-tool-rail" aria-label="当前任务工具">
                             <button class="annotation-tool-button is-active" data-action="annotation-review-ai" aria-label="复核 AI 标注">
                                 <i class="fa fa-magic"></i>
                             </button>
-                            <button class="annotation-tool-button" data-action="annotation-adjust-boundary" aria-label="补边界">
-                                <i class="fa fa-pencil"></i>
-                            </button>
-                            <button class="annotation-tool-button" data-action="annotation-erase-boundary" aria-label="擦除多余区域">
-                                <i class="fa fa-eraser"></i>
-                            </button>
-                            <button class="annotation-tool-button" data-action="annotation-measure" aria-label="测量病灶">
-                                <i class="fa fa-arrows-h"></i>
-                            </button>
-                            <button class="annotation-tool-button" data-action="annotation-zoom" aria-label="放大查看">
-                                <i class="fa fa-search-plus"></i>
-                            </button>
                         </nav>
 
-                        <div class="annotation-canvas-shell">
+                        <div id="annotation-canvas-shell" class="annotation-canvas-shell">
                             <div class="annotation-canvas-topbar">
                                 <div class="annotation-canvas-title">
-                                    <strong>CT-2025-001 · 第 86 / 142 层</strong>
-                                    <span>医生只需确认红色区域是否覆盖肿瘤边界。</span>
+                                    <strong>标注任务加载中</strong>
+                                    <span>医生只需确认必要字段，系统会按任务类型显示对应工具。</span>
                                 </div>
-                                <div class="flex items-center gap-2">
-                                    <button class="btn-outline" data-action="annotation-skip-task">
+                                <div class="annotation-action-row">
+                                    <button class="btn-outline" data-action="annotation-skip-task" type="button">
                                         <i class="fa fa-forward"></i>跳过
                                     </button>
-                                    <button class="btn-outline" data-action="annotation-save-draft">
+                                    <button class="btn-outline" data-action="annotation-save-draft" type="button">
                                         <i class="fa fa-save"></i>保存草稿
                                     </button>
                                 </div>
                             </div>
-                            <div class="annotation-viewer" role="img" aria-label="肺部 CT 图像及肿瘤分割边界">
-                                <div class="annotation-study-frame">
-                                    <div class="annotation-mask" aria-hidden="true"></div>
-                                </div>
-                                <span class="annotation-canvas-badge"><i class="fa fa-file-image-o"></i>医疗 CT 肿瘤分割</span>
-                                <span class="annotation-ai-badge">AI 建议 92%</span>
-                                <div class="annotation-canvas-hint">红色区域为 AI 建议。边界不准时，选择左侧“补边界”或“擦除多余区域”。</div>
-                            </div>
+                            <div class="annotation-viewer is-medical" role="img" aria-label="标注任务画布"></div>
                             <div class="annotation-canvas-footer">
-                                <div class="flex items-center gap-2">
-                                    <button class="btn-icon" data-action="annotation-prev-slice" aria-label="上一层">
+                                <div class="annotation-action-row">
+                                    <button class="btn-icon" data-action="annotation-prev-asset" aria-label="上一张" type="button">
                                         <i class="fa fa-step-backward"></i>
                                     </button>
-                                    <button class="btn-icon" data-action="annotation-next-slice" aria-label="下一层">
+                                    <button class="btn-icon" data-action="annotation-next-asset" aria-label="下一张" type="button">
                                         <i class="fa fa-step-forward"></i>
                                     </button>
-                                    <span class="text-sm text-gray-500 dark:text-gray-400">键盘方向键可切换层面</span>
                                 </div>
-                                <button class="btn-primary" data-action="annotation-submit-task">
+                                <button class="btn-primary" data-action="annotation-submit-task" type="button">
                                     <i class="fa fa-check"></i>提交复核
                                 </button>
                             </div>
                         </div>
-
-                        <aside class="annotation-inspector" aria-label="选中区域详情">
-                            <div class="annotation-inspector-section">
-                                <div>
-                                    <p class="annotation-card-label">SELECTED REGION</p>
-                                    <h3 class="mt-1">选中区域</h3>
-                                </div>
-                                <span class="annotation-label-pill"><span class="w-2 h-2 rounded-full bg-red-500"></span>肿瘤区域</span>
-                                <div class="grid grid-cols-2 gap-2">
-                                    <label>
-                                        <span class="block text-xs text-gray-500 dark:text-gray-400 mb-1">形态</span>
-                                        <select class="input-field">
-                                            <option>不规则</option>
-                                            <option>圆形</option>
-                                            <option>椭圆形</option>
-                                            <option>分叶状</option>
-                                        </select>
-                                    </label>
-                                    <label>
-                                        <span class="block text-xs text-gray-500 dark:text-gray-400 mb-1">密度</span>
-                                        <select class="input-field">
-                                            <option>实性</option>
-                                            <option>囊性</option>
-                                            <option>混杂密度</option>
-                                            <option>钙化</option>
-                                        </select>
-                                    </label>
-                                </div>
-                            </div>
-
+                        <aside id="annotation-inspector" class="annotation-inspector" aria-label="标注详情和质检">
                             <div class="annotation-inspector-section">
                                 <h3>测量结果</h3>
                                 <div class="grid grid-cols-2 gap-2">
@@ -3721,31 +4279,45 @@
                                     </div>
                                 </div>
                             </div>
-
                             <div class="annotation-inspector-section">
                                 <h3>复核检查</h3>
-                                <div id="annotation-quality-checks" class="annotation-quality-checks" aria-live="polite">
-                                    <div class="annotation-quality-check">
-                                        <i class="fa fa-spinner fa-spin"></i>
-                                        <span>正在根据当前区域生成复核检查。</span>
-                                    </div>
-                                </div>
+                                <div id="annotation-quality-checks" class="annotation-quality-checks" aria-live="polite"></div>
                             </div>
-
                             <div class="annotation-inspector-section">
                                 <div class="annotation-quick-notes">
-                                    <div>
-                                        <h3>快速备注</h3>
-                                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">点一下即可记录，减少医生手动输入。</p>
-                                    </div>
-                                    <div id="annotation-quick-notes" class="annotation-quick-note-grid" aria-label="快速医学备注"></div>
+                                    <h3>快速备注</h3>
+                                    <div id="annotation-quick-notes" class="annotation-quick-note-grid" aria-label="快速备注"></div>
                                     <div id="annotation-selected-note" class="annotation-selected-note" aria-live="polite">尚未选择备注。</div>
-                                    <button class="btn-outline w-full" data-action="annotation-custom-note">
-                                        <i class="fa fa-pencil"></i>补充说明
-                                    </button>
                                 </div>
                             </div>
                         </aside>
+                    </div>
+
+                    <div class="annotation-review-grid">
+                        <section class="annotation-review-panel">
+                            <div class="annotation-review-panel-head">
+                                <div>
+                                    <p class="annotation-card-label">HISTORY</p>
+                                    <h3>操作记录</h3>
+                                </div>
+                                <button class="btn-outline" data-action="annotation-undo" type="button">
+                                    <i class="fa fa-undo"></i>撤销
+                                </button>
+                            </div>
+                            <div id="annotation-history-log" class="annotation-history-log" aria-live="polite"></div>
+                        </section>
+                        <section class="annotation-review-panel">
+                            <div class="annotation-review-panel-head">
+                                <div>
+                                    <p class="annotation-card-label">EXPORT</p>
+                                    <h3>导出预览</h3>
+                                </div>
+                                <button class="btn-outline" data-action="annotation-export-preview" type="button">
+                                    <i class="fa fa-code"></i>刷新预览
+                                </button>
+                            </div>
+                            <pre id="annotation-export-preview" class="annotation-export-preview"></pre>
+                        </section>
                     </div>
                 </div>
             </section>
@@ -8556,6 +9128,482 @@
             }
         };
 
+        const annotationModeRegistry = {
+            classification: {
+                id: 'classification',
+                label: '图像分类',
+                icon: 'fa-tags',
+                tone: '#0d4f4a',
+                standard: 'Label Studio-like / COCO-like',
+                exportName: 'COCO-like',
+                title: '商品图像分类标注',
+                taskTitle: '确认商品主类和关键属性',
+                assetTitle: 'IMG-2026-118 · 商品主图',
+                assetHint: '选择最能描述图片内容的类别；不需要画框。',
+                description: '适合商品、遥感、票据等只需要给整张图片或文档打标签的任务。',
+                demoAsset: {
+                    src: 'assets/annotation/classification-sneakers-demo.jpg',
+                    alt: '运动鞋商品主图示例',
+                    sourceLabel: 'Wikimedia Commons · Sneakers velcro',
+                    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Sneakers_velcro.jpg',
+                    license: 'CC BY 2.0'
+                },
+                progress: { current: 37, total: 120, label: '本批次分类' },
+                decision: '1 个主类 + 2 个属性',
+                quality: '可提交',
+                activeTool: 'classify',
+                selectedAnnotationId: 'cls-1',
+                context: [
+                    { field: 'project', icon: 'fa-folder-open', label: '项目', value: '商品图像分类' },
+                    { field: 'asset', icon: 'fa-file-image-o', label: '样本', value: 'IMG-2026-118' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 1d 4h' },
+                    { field: 'standard', icon: 'fa-code', label: '导出', value: 'COCO-like categories' },
+                    { field: 'review', icon: 'fa-check-square-o', label: '质检', value: '主类必选' }
+                ],
+                steps: [
+                    ['看清主体', '先判断图片主要对象或文档类型。'],
+                    ['选择标签', '只选择任务要求内的主类和属性。'],
+                    ['提交结果', '系统检查必填标签后进入质检。']
+                ],
+                tools: [
+                    { id: 'classify', icon: 'fa-tags', label: '选择类别' },
+                    { id: 'attributes', icon: 'fa-sliders', label: '补充属性' },
+                    { id: 'review', icon: 'fa-check-circle', label: '检查必填' }
+                ],
+                labels: [
+                    { id: 'apparel', label: '服饰', color: '#0d4f4a' },
+                    { id: 'electronics', label: '数码', color: '#2563eb' },
+                    { id: 'home', label: '家居', color: '#f59e0b' },
+                    { id: 'food', label: '食品', color: '#16a34a' }
+                ],
+                fieldSchema: [
+                    { key: 'category', label: '主类', type: 'select', options: ['服饰', '数码', '家居', '食品'] },
+                    { key: 'quality', label: '图片质量', type: 'select', options: ['清晰', '轻微遮挡', '模糊需复核'] },
+                    { key: 'attribute', label: '属性', type: 'select', options: ['正面图', '细节图', '包装图'] }
+                ],
+                annotations: [
+                    { id: 'cls-1', label: '服饰', color: '#0d4f4a', attributes: { category: '服饰', quality: '清晰', attribute: '正面图' }, geometry: { type: 'tag' } }
+                ],
+                quickNotes: ['主体清晰', '类别确定', '图片轻微遮挡'],
+                qaRules: ['主类已选择', '属性已补齐', '不需要绘制区域']
+            },
+            'object-detection': {
+                id: 'object-detection',
+                label: '目标检测',
+                icon: 'fa-object-group',
+                tone: '#2563eb',
+                standard: 'COCO-like bbox',
+                exportName: 'COCO-like',
+                title: '城市道路目标检测',
+                taskTitle: '框选车辆、行人和交通标志',
+                assetTitle: 'ROAD-2026-044 · 城市路口',
+                assetHint: '拖拽矩形框覆盖完整目标，避免框入过多背景。',
+                description: '用于自动驾驶、零售货架、安防画面等矩形框检测任务。',
+                demoVideo: {
+                    src: 'assets/annotation/pedestrian-crossing-demo.mp4',
+                    sourceLabel: 'Pedestrian crossing demo',
+                    sourceUrl: 'https://zenodo.org/records/15497106',
+                    license: 'CC BY 4.0'
+                },
+                progress: { current: 82, total: 300, label: '已审核目标' },
+                decision: '3 个目标待确认',
+                quality: '2 个框可提交',
+                activeTool: 'box',
+                selectedAnnotationId: 'det-car-1',
+                context: [
+                    { field: 'project', icon: 'fa-road', label: '项目', value: '道路目标检测' },
+                    { field: 'asset', icon: 'fa-image', label: '样本', value: 'ROAD-2026-044' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 9h 30m' },
+                    { field: 'standard', icon: 'fa-code', label: '导出', value: 'COCO bbox' },
+                    { field: 'review', icon: 'fa-search', label: '质检', value: '框不能为空' }
+                ],
+                steps: [
+                    ['画矩形框', '框住完整目标，不需要像素级描边。'],
+                    ['选择类别', '为每个框选择车辆、行人或交通标志。'],
+                    ['检查重叠', '空框、缺标签和异常重叠会阻止提交。']
+                ],
+                tools: [
+                    { id: 'box', icon: 'fa-square-o', label: '矩形框' },
+                    { id: 'resize', icon: 'fa-arrows-alt', label: '调整大小' },
+                    { id: 'select', icon: 'fa-mouse-pointer', label: '选择目标' }
+                ],
+                labels: [
+                    { id: 'car', label: '车辆', color: '#2563eb' },
+                    { id: 'person', label: '行人', color: '#f97316' },
+                    { id: 'sign', label: '交通标志', color: '#16a34a' }
+                ],
+                fieldSchema: [
+                    { key: 'label', label: '类别', type: 'select', options: ['车辆', '行人', '交通标志'] },
+                    { key: 'occlusion', label: '遮挡', type: 'select', options: ['无遮挡', '轻微遮挡', '严重遮挡'] }
+                ],
+                annotations: [
+                    { id: 'det-car-1', label: '车辆', color: '#2563eb', attributes: { label: '车辆', occlusion: '无遮挡' }, geometry: { type: 'bbox', x: 18, y: 48, width: 30, height: 24 } },
+                    { id: 'det-person-1', label: '行人', color: '#f97316', attributes: { label: '行人', occlusion: '轻微遮挡' }, geometry: { type: 'bbox', x: 61, y: 38, width: 12, height: 32 } }
+                ],
+                quickNotes: ['框已覆盖完整目标', '目标轻微遮挡', '疑似小目标需复核'],
+                qaRules: ['所有框都有类别', '框尺寸大于最小阈值', '重叠目标已分开标注']
+            },
+            segmentation: {
+                id: 'segmentation',
+                label: '语义分割',
+                icon: 'fa-paint-brush',
+                tone: '#14b8a6',
+                standard: 'COCO-like segmentation',
+                exportName: 'COCO-like',
+                title: '道路可行驶区域分割',
+                taskTitle: '描出车道、路缘和障碍区域',
+                assetTitle: 'SEG-2026-031 · 路面场景',
+                assetHint: '只处理边界明显的区域；复杂边缘可先保存草稿。',
+                description: '用于像素级区域标注，支持多边形和画笔式区域修正。',
+                demoVideo: {
+                    src: 'assets/annotation/pedestrian-crossing-demo.mp4',
+                    sourceLabel: 'Pedestrian crossing demo',
+                    sourceUrl: 'https://zenodo.org/records/15497106',
+                    license: 'CC BY 4.0'
+                },
+                progress: { current: 19, total: 80, label: '已完成区域' },
+                decision: '2 个区域待确认',
+                quality: '边界闭合',
+                activeTool: 'polygon',
+                selectedAnnotationId: 'seg-lane-1',
+                context: [
+                    { field: 'project', icon: 'fa-map', label: '项目', value: '道路分割' },
+                    { field: 'asset', icon: 'fa-image', label: '样本', value: 'SEG-2026-031' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 12h' },
+                    { field: 'standard', icon: 'fa-code', label: '导出', value: 'COCO polygon' },
+                    { field: 'review', icon: 'fa-check', label: '质检', value: '轮廓闭合' }
+                ],
+                steps: [
+                    ['圈出区域', '沿着目标边界画多边形。'],
+                    ['微调边界', '用添加和擦除处理少量误差。'],
+                    ['确认闭合', '提交前检查区域是否断裂。']
+                ],
+                tools: [
+                    { id: 'polygon', icon: 'fa-pencil', label: '多边形' },
+                    { id: 'brush', icon: 'fa-paint-brush', label: '补区域' },
+                    { id: 'erase', icon: 'fa-eraser', label: '擦除' }
+                ],
+                labels: [
+                    { id: 'drivable', label: '可行驶区域', color: '#14b8a6' },
+                    { id: 'curb', label: '路缘', color: '#f59e0b' },
+                    { id: 'obstacle', label: '障碍物', color: '#ef4444' }
+                ],
+                fieldSchema: [
+                    { key: 'label', label: '区域类型', type: 'select', options: ['可行驶区域', '路缘', '障碍物'] },
+                    { key: 'boundary', label: '边界状态', type: 'select', options: ['已闭合', '需复核', '遮挡'] }
+                ],
+                annotations: [
+                    { id: 'seg-lane-1', label: '可行驶区域', color: '#14b8a6', attributes: { label: '可行驶区域', boundary: '已闭合' }, geometry: { type: 'polygon', points: [[22, 75], [41, 43], [68, 44], [82, 77], [50, 86]], area: 1840, closed: true } }
+                ],
+                quickNotes: ['边界已闭合', '遮挡边缘保守处理', '区域连续'],
+                qaRules: ['多边形已闭合', '面积大于最小阈值', '标签符合任务配置']
+            },
+            keypoints: {
+                id: 'keypoints',
+                label: '关键点',
+                icon: 'fa-share-alt',
+                tone: '#7c3aed',
+                standard: 'COCO-like keypoints',
+                exportName: 'COCO-like',
+                title: '人体姿态关键点',
+                taskTitle: '按顺序确认肩、肘、腕等关键点',
+                assetTitle: 'POSE-2026-017 · 行人样本',
+                assetHint: '按右侧列表逐个确认；看不见的点标记为遮挡。',
+                description: '适合人体姿态、手势、动物骨架、工业部件定位等有顺序的点位任务。',
+                demoVideo: {
+                    src: 'assets/annotation/pedestrian-crossing-demo.mp4',
+                    sourceLabel: 'Pedestrian crossing demo',
+                    sourceUrl: 'https://zenodo.org/records/15497106',
+                    license: 'CC BY 4.0'
+                },
+                progress: { current: 54, total: 160, label: '已确认点位' },
+                decision: '5 / 6 点位可见',
+                quality: '顺序正确',
+                activeTool: 'point',
+                selectedAnnotationId: 'kp-body-1',
+                context: [
+                    { field: 'project', icon: 'fa-child', label: '项目', value: '姿态关键点' },
+                    { field: 'asset', icon: 'fa-image', label: '样本', value: 'POSE-2026-017' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 2d' },
+                    { field: 'standard', icon: 'fa-code', label: '导出', value: 'COCO keypoints' },
+                    { field: 'review', icon: 'fa-sort-numeric-asc', label: '质检', value: '点位顺序' }
+                ],
+                steps: [
+                    ['按顺序点选', '根据列表逐个放置关键点。'],
+                    ['标记遮挡', '看不到的点不要乱猜，标为遮挡。'],
+                    ['检查骨架', '连线异常时返回修正。']
+                ],
+                tools: [
+                    { id: 'point', icon: 'fa-dot-circle-o', label: '放置点' },
+                    { id: 'occluded', icon: 'fa-eye-slash', label: '遮挡' },
+                    { id: 'order', icon: 'fa-sort-numeric-asc', label: '顺序检查' }
+                ],
+                labels: [
+                    { id: 'shoulder', label: '肩', color: '#7c3aed' },
+                    { id: 'elbow', label: '肘', color: '#2563eb' },
+                    { id: 'wrist', label: '腕', color: '#f97316' }
+                ],
+                fieldSchema: [
+                    { key: 'visibility', label: '可见状态', type: 'select', options: ['可见', '遮挡', '不在画面'] },
+                    { key: 'side', label: '左右', type: 'select', options: ['左侧', '右侧', '中线'] }
+                ],
+                annotations: [
+                    { id: 'kp-body-1', label: '行人骨架', color: '#7c3aed', attributes: { visibility: '可见', side: '右侧' }, geometry: { type: 'keypoints', points: [{ name: '肩', x: 43, y: 34, visibility: 'visible' }, { name: '肘', x: 50, y: 49, visibility: 'visible' }, { name: '腕', x: 56, y: 64, visibility: 'occluded' }] } }
+                ],
+                quickNotes: ['点位顺序正确', '腕部遮挡', '骨架连线合理'],
+                qaRules: ['必填点位已处理', '遮挡点已标记', '关键点顺序未混乱']
+            },
+            'ocr-document': {
+                id: 'ocr-document',
+                label: 'OCR 文档',
+                icon: 'fa-file-text-o',
+                tone: '#b45309',
+                standard: 'Label Studio-like OCR',
+                exportName: 'Label Studio-like',
+                title: '金融票据字段提取',
+                taskTitle: '框选字段并确认识别文本',
+                assetTitle: 'DOC-2026-209 · 银行回单',
+                assetHint: '先选中识别区域，再校对右侧文本；金额和日期必须准确。',
+                description: '用于票据、合同、表单等区域框选加文本转写任务。',
+                demoAsset: {
+                    src: 'assets/annotation/ocr-invoice-demo.jpg',
+                    alt: '票据 OCR 字段提取示例',
+                    sourceLabel: 'Wikimedia Commons · Invoice-Esso',
+                    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Invoice-Esso.jpg',
+                    license: 'Public domain',
+                    fit: 'contain'
+                },
+                progress: { current: 24, total: 90, label: '已校对字段' },
+                decision: '3 个字段待校对',
+                quality: '必填字段齐全',
+                activeTool: 'region',
+                selectedAnnotationId: 'ocr-amount-1',
+                context: [
+                    { field: 'project', icon: 'fa-bank', label: '项目', value: '票据 OCR' },
+                    { field: 'asset', icon: 'fa-file-text-o', label: '文档', value: 'DOC-2026-209' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 6h' },
+                    { field: 'standard', icon: 'fa-code', label: '导出', value: 'Label Studio result' },
+                    { field: 'review', icon: 'fa-keyboard-o', label: '质检', value: '文本必填' }
+                ],
+                steps: [
+                    ['确认区域', '检查系统框出的金额、日期和账号区域。'],
+                    ['校对文字', '逐字核对识别结果。'],
+                    ['提交字段', '必填字段为空时不能提交。']
+                ],
+                tools: [
+                    { id: 'region', icon: 'fa-square-o', label: '文本区域' },
+                    { id: 'transcribe', icon: 'fa-keyboard-o', label: '校对文本' },
+                    { id: 'required', icon: 'fa-asterisk', label: '必填检查' }
+                ],
+                labels: [
+                    { id: 'amount', label: '金额', color: '#b45309' },
+                    { id: 'date', label: '日期', color: '#2563eb' },
+                    { id: 'account', label: '账号', color: '#0d4f4a' }
+                ],
+                fieldSchema: [
+                    { key: 'fieldType', label: '字段类型', type: 'select', options: ['金额', '日期', '账号'] },
+                    { key: 'text', label: '识别文本', type: 'text' }
+                ],
+                annotations: [
+                    { id: 'ocr-amount-1', label: '金额', color: '#b45309', attributes: { fieldType: '金额', text: '¥12,480.00' }, geometry: { type: 'region', x: 54, y: 54, width: 28, height: 8 } },
+                    { id: 'ocr-date-1', label: '日期', color: '#2563eb', attributes: { fieldType: '日期', text: '2026-05-21' }, geometry: { type: 'region', x: 18, y: 32, width: 24, height: 8 } }
+                ],
+                quickNotes: ['金额已核对', '日期格式正确', '印章遮挡需复核'],
+                qaRules: ['必填字段不为空', '金额格式可解析', '区域与字段类型匹配']
+            },
+            video: {
+                id: 'video',
+                label: '视频标注',
+                icon: 'fa-film',
+                tone: '#dc2626',
+                standard: 'OpenLABEL-like frames',
+                exportName: 'OpenLABEL-like',
+                title: '安防视频行为分析',
+                taskTitle: '标注异常行为的时间段和目标轨迹',
+                assetTitle: 'VID-2026-073 · 出入口监控',
+                assetHint: '先用时间轴定位事件，再给目标建立轨迹。',
+                description: '用于跨帧目标跟踪、行为事件和时间段标注。',
+                demoVideo: {
+                    src: 'assets/annotation/pedestrian-crossing-demo.mp4',
+                    sourceLabel: 'Pedestrian crossing demo',
+                    sourceUrl: 'https://zenodo.org/records/15497106',
+                    license: 'CC BY 4.0'
+                },
+                progress: { current: 12, total: 48, label: '已确认片段' },
+                decision: '1 条轨迹待确认',
+                quality: '关键帧完整',
+                activeTool: 'track',
+                selectedAnnotationId: 'vid-track-1',
+                assetIndex: 128,
+                context: [
+                    { field: 'project', icon: 'fa-video-camera', label: '项目', value: '安防视频' },
+                    { field: 'asset', icon: 'fa-film', label: '片段', value: 'VID-2026-073' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 14h' },
+                    { field: 'standard', icon: 'fa-code', label: '导出', value: 'OpenLABEL frames' },
+                    { field: 'review', icon: 'fa-random', label: '质检', value: '轨迹连续' },
+                    { field: 'source', icon: 'fa-creative-commons', label: '示例片段', value: 'Zenodo · CC BY 4.0' }
+                ],
+                steps: [
+                    ['定位时间段', '拖动时间轴找到事件开始和结束。'],
+                    ['标记轨迹', '同一目标跨帧保持同一个轨迹 ID。'],
+                    ['确认事件', '提交前检查关键帧和行为标签。']
+                ],
+                tools: [
+                    { id: 'track', icon: 'fa-location-arrow', label: '轨迹' },
+                    { id: 'event', icon: 'fa-flag', label: '事件段' },
+                    { id: 'frame', icon: 'fa-step-forward', label: '关键帧' }
+                ],
+                labels: [
+                    { id: 'loitering', label: '徘徊', color: '#dc2626' },
+                    { id: 'entry', label: '进入区域', color: '#2563eb' },
+                    { id: 'fall', label: '跌倒', color: '#f59e0b' }
+                ],
+                fieldSchema: [
+                    { key: 'event', label: '行为类型', type: 'select', options: ['徘徊', '进入区域', '跌倒'] },
+                    { key: 'trackId', label: '轨迹 ID', type: 'text' }
+                ],
+                annotations: [
+                    { id: 'vid-track-1', label: '徘徊', color: '#dc2626', attributes: { event: '徘徊', trackId: 'T-019' }, geometry: { type: 'track', trackId: 'T-019', frameRange: [112, 168], keyframes: [{ frame: 112, x: 34, y: 52 }, { frame: 168, x: 62, y: 58 }] } }
+                ],
+                quickNotes: ['轨迹连续', '关键帧已补齐', '事件时间段准确'],
+                qaRules: ['轨迹 ID 未断裂', '事件起止帧存在', '关键帧数量满足要求']
+            },
+            '3d-point-cloud': {
+                id: '3d-point-cloud',
+                label: '3D 点云',
+                icon: 'fa-cube',
+                tone: '#0891b2',
+                standard: 'OpenLABEL-like cuboids',
+                exportName: 'OpenLABEL-like',
+                title: '自动驾驶 3D 点云标注',
+                taskTitle: '确认车辆和行人的 3D 框',
+                assetTitle: 'LIDAR-2026-055 · 路口点云',
+                assetHint: '先看俯视图确认位置，再检查侧视图高度。',
+                description: '用于激光雷达点云目标检测，保留坐标系、尺寸和旋转角。',
+                demoAsset: {
+                    src: 'assets/annotation/pointcloud-lidar-demo.png',
+                    alt: '激光雷达点云 3D 框示例',
+                    sourceLabel: 'Wikimedia Commons · Ouster OS1-64 LiDAR point cloud',
+                    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Ouster_OS1-64_lidar_point_cloud_of_intersection_of_Folsom_and_Dore_St,_San_Francisco.png',
+                    license: 'Wikimedia Commons',
+                    fit: 'contain'
+                },
+                progress: { current: 31, total: 100, label: '已确认 3D 框' },
+                decision: '2 个立方框待确认',
+                quality: '坐标系已记录',
+                activeTool: 'cuboid',
+                selectedAnnotationId: 'pc-car-1',
+                context: [
+                    { field: 'project', icon: 'fa-car', label: '项目', value: '3D 点云检测' },
+                    { field: 'asset', icon: 'fa-cube', label: '帧', value: 'LIDAR-2026-055' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 18h' },
+                    { field: 'standard', icon: 'fa-code', label: '导出', value: 'OpenLABEL cuboid' },
+                    { field: 'review', icon: 'fa-compass', label: '质检', value: '尺寸和朝向' }
+                ],
+                steps: [
+                    ['定位中心点', '在俯视图中确认目标位置。'],
+                    ['调整尺寸', '用长宽高描述实际目标。'],
+                    ['检查朝向', '提交前确认旋转角和坐标系。']
+                ],
+                tools: [
+                    { id: 'cuboid', icon: 'fa-cube', label: '3D 框' },
+                    { id: 'rotate', icon: 'fa-rotate-right', label: '朝向' },
+                    { id: 'measure3d', icon: 'fa-arrows-alt', label: '尺寸' }
+                ],
+                labels: [
+                    { id: 'vehicle', label: '车辆', color: '#0891b2' },
+                    { id: 'pedestrian', label: '行人', color: '#f97316' },
+                    { id: 'cyclist', label: '骑行者', color: '#16a34a' }
+                ],
+                fieldSchema: [
+                    { key: 'label', label: '类别', type: 'select', options: ['车辆', '行人', '骑行者'] },
+                    { key: 'coordinateSystem', label: '坐标系', type: 'select', options: ['lidar_top', 'vehicle', 'camera_front'] }
+                ],
+                annotations: [
+                    { id: 'pc-car-1', label: '车辆', color: '#0891b2', attributes: { label: '车辆', coordinateSystem: 'lidar_top' }, geometry: { type: 'cuboid', center: { x: 12.4, y: -3.2, z: 0.9 }, dimensions: { length: 4.2, width: 1.8, height: 1.6 }, rotation: { yaw: 1.24 }, coordinateSystem: 'lidar_top' } }
+                ],
+                quickNotes: ['中心点合理', '高度已校对', '朝向需二次确认'],
+                qaRules: ['坐标系已记录', '长宽高为正数', '旋转角在有效范围']
+            },
+            'medical-imaging': {
+                id: 'medical-imaging',
+                label: '医学影像',
+                icon: 'fa-heartbeat',
+                tone: '#ef4444',
+                standard: 'DICOM SEG/SR planning',
+                exportName: 'DICOM SEG/SR planning',
+                title: '医疗 CT 肿瘤分割',
+                taskTitle: '肿瘤边界复核',
+                assetTitle: 'CT-2025-001 · 第 86 / 142 层',
+                assetHint: '医生只需确认模型建议区域是否覆盖病灶；不确定时保存草稿交给复核。',
+                description: '遵循医学影像阅读习惯：切片、分割覆盖、测量结果和简短质检。',
+                demoAsset: {
+                    src: 'assets/annotation/medical-ct-demo.png',
+                    alt: '真实肺部 CT 切片分割示例',
+                    sourceLabel: 'Wikimedia Commons · LungcaCT',
+                    sourceUrl: 'https://commons.wikimedia.org/wiki/File:LungcaCT.PNG',
+                    license: 'Wikimedia Commons',
+                    fit: 'contain'
+                },
+                progress: { current: 1245, total: 2500, label: '当前批次' },
+                decision: '2 项医生判断',
+                quality: '可提交',
+                activeTool: 'review',
+                selectedAnnotationId: 'med-lesion-1',
+                assetIndex: 86,
+                totalAssets: 142,
+                context: [
+                    { field: 'case', icon: 'fa-hospital-o', label: '病例 / 检查', value: '三甲医院 · 肺部 CT' },
+                    { field: 'slice', icon: 'fa-files-o', label: '当前层面', value: 'CT-2025-001 · 86/142' },
+                    { field: 'deadline', icon: 'fa-clock-o', label: '截止', value: '剩 6h 20m' },
+                    { field: 'privacy', icon: 'fa-shield', label: '隐私', value: '脱敏完成' },
+                    { field: 'reviewer', icon: 'fa-user-md', label: '复核员', value: '张慧' }
+                ],
+                steps: [
+                    ['看模型建议区域', '先确认红色边界是否覆盖病灶。'],
+                    ['必要时微调', '只用补边界、擦除和测量三个常用动作。'],
+                    ['提交给质检', '保存草稿不会交付，提交后进入复核队列。']
+                ],
+                tools: [
+                    { id: 'review', icon: 'fa-magic', label: '复核建议', legacyAction: 'annotation-review-ai' },
+                    { id: 'adjust', icon: 'fa-pencil', label: '补边界', legacyAction: 'annotation-adjust-boundary' },
+                    { id: 'erase', icon: 'fa-eraser', label: '擦除' },
+                    { id: 'measure', icon: 'fa-arrows-h', label: '测量' },
+                    { id: 'zoom', icon: 'fa-search-plus', label: '放大' }
+                ],
+                labels: [
+                    { id: 'tumor', label: '肿瘤区域', color: '#ef4444' },
+                    { id: 'normal', label: '正常组织', color: '#2563eb' },
+                    { id: 'vessel', label: '血管附近', color: '#f97316' }
+                ],
+                fieldSchema: [
+                    { key: '形态', label: '形态', type: 'select', options: ['不规则', '圆形', '椭圆形', '分叶状'] },
+                    { key: '密度', label: '密度', type: 'select', options: ['实性', '囊性', '混杂密度', '钙化'] }
+                ],
+                annotations: [
+                    {
+                        id: 'med-lesion-1',
+                        label: '肿瘤区域',
+                        color: '#ef4444',
+                        attributes: { 形态: '不规则', 密度: '实性' },
+                        clinicalContext: { nearVessel: true, note: '' },
+                        prediction: { source: 'model', confidence: 0.92, modelRegionId: 'pred-ct-2025-001' },
+                        geometry: { type: 'medical-mask', widthPx: 68, heightPx: 80, areaPx: 24720, pixelSpacingCm: 0.0348, sliceThicknessCm: 0.38, closedContour: true, disconnectedFragments: 0, selfIntersections: 0 }
+                    }
+                ],
+                quickNotes: ['边界近血管', '轮廓已确认', '无需补充'],
+                qaRules: ['分割边界连续', '必要属性已填写', '模型来源可追溯']
+            }
+        };
+
+        const annotationStudioState = {
+            activeMode: 'medical-imaging',
+            history: ['进入医学影像任务 · 准备复核肿瘤边界'],
+            lastExportMode: 'medical-imaging'
+        };
+
+        window.annotationModeRegistry = annotationModeRegistry;
+
         const actionRegistry = {
             'toggle-account-menu': {
                 type: 'account-menu-toggle'
@@ -8618,6 +9666,41 @@
             },
             'team-assignment-confirm': {
                 type: 'team-assignment-confirm'
+            },
+            'annotation-set-mode': {
+                type: 'annotation-mode'
+            },
+            'annotation-select-tool': {
+                type: 'annotation-tool'
+            },
+            'annotation-create-sample': {
+                type: 'annotation-create'
+            },
+            'annotation-select-annotation': {
+                type: 'annotation-select'
+            },
+            'annotation-delete-annotation': {
+                type: 'annotation-delete'
+            },
+            'annotation-update-field': {
+                type: 'annotation-update'
+            },
+            'annotation-prev-asset': {
+                type: 'annotation-nav',
+                direction: -1
+            },
+            'annotation-next-asset': {
+                type: 'annotation-nav',
+                direction: 1
+            },
+            'annotation-undo': {
+                type: 'annotation-undo'
+            },
+            'annotation-reset': {
+                type: 'annotation-reset'
+            },
+            'annotation-export-preview': {
+                type: 'annotation-export'
             },
             'annotation-open-issues': {
                 type: 'annotation-flow',
@@ -9462,6 +10545,1367 @@
             showActionToast('医学备注已记录', template.note);
         }
 
+        const annotationModeInitialSnapshots = JSON.parse(JSON.stringify(annotationModeRegistry));
+
+        function getActiveAnnotationMode() {
+            return annotationModeRegistry[annotationStudioState.activeMode] || annotationModeRegistry['medical-imaging'];
+        }
+
+        function getSelectedAnnotation(mode = getActiveAnnotationMode()) {
+            return mode.annotations.find(annotation => annotation.id === mode.selectedAnnotationId) || mode.annotations[0] || null;
+        }
+
+        function recordAnnotationHistory(message) {
+            annotationStudioState.history = [
+                `${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} · ${message}`,
+                ...annotationStudioState.history
+            ].slice(0, 8);
+        }
+
+        function renderAnnotationStudio() {
+            renderAnnotationModeSwitcher();
+            renderAnnotationSessionBar();
+            renderAnnotationStepper();
+            renderAnnotationContextStrip();
+            renderAnnotationToolRail();
+            renderAnnotationViewer();
+            renderAnnotationInspector();
+            renderAnnotationHistory();
+            renderAnnotationExportPreview();
+            bindAnnotationActions();
+            bindAnnotationCanvasInteractions();
+        }
+
+        function renderAnnotationModeSwitcher() {
+            document.querySelectorAll('#annotation-mode-switcher [data-mode]').forEach(button => {
+                const isActive = button.dataset.mode === annotationStudioState.activeMode;
+                button.classList.toggle('is-active', isActive);
+                button.setAttribute('aria-pressed', String(isActive));
+            });
+        }
+
+        function renderAnnotationSessionBar() {
+            const mode = getActiveAnnotationMode();
+            const target = document.getElementById('annotation-session-bar');
+            if (!target) return;
+
+            const completion = Math.round((mode.progress.current / mode.progress.total) * 100);
+            target.innerHTML = [
+                {
+                    label: 'CURRENT TASK',
+                    value: mode.taskTitle,
+                    body: mode.description,
+                    primary: true
+                },
+                {
+                    label: mode.progress.label,
+                    value: `${mode.progress.current} / ${mode.progress.total}`,
+                    body: `当前完成度 ${completion}%。`
+                },
+                {
+                    label: '需要判断',
+                    value: mode.decision,
+                    body: mode.assetHint
+                },
+                {
+                    label: '质量状态',
+                    value: mode.quality,
+                    body: `记录方式：${getAnnotationModeDisplayStandard(mode)}。`
+                }
+            ].map(card => `
+                <div class="annotation-session-card ${card.primary ? 'is-primary' : ''}">
+                    <span class="annotation-card-label">${escapeHtml(card.label)}</span>
+                    <strong>${escapeHtml(card.value)}</strong>
+                    <p>${escapeHtml(card.body)}</p>
+                </div>
+            `).join('');
+        }
+
+        function getAnnotationModeDisplayStandard(mode) {
+            const labels = {
+                classification: '分类结果',
+                'object-detection': '检测框记录',
+                segmentation: '分割区域记录',
+                keypoints: '关键点记录',
+                'ocr-document': '字段校对记录',
+                video: '轨迹和事件记录',
+                '3d-point-cloud': '3D 框记录',
+                'medical-imaging': '医学结构化记录'
+            };
+            return labels[mode.id] || mode.exportName;
+        }
+
+        function renderAnnotationStepper() {
+            const mode = getActiveAnnotationMode();
+            const target = document.getElementById('annotation-stepper');
+            if (!target) return;
+            target.innerHTML = mode.steps.map((step, index) => `
+                <div class="annotation-step">
+                    <span>${index + 1}</span>
+                    <div>
+                        <strong>${escapeHtml(step[0])}</strong>
+                        <p>${escapeHtml(step[1])}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderAnnotationContextStrip() {
+            const mode = getActiveAnnotationMode();
+            const target = document.getElementById('annotation-context-strip');
+            if (!target) return;
+            target.innerHTML = mode.context.map(item => `
+                <span class="annotation-queue-chip" data-context-field="${escapeHtml(item.field)}">
+                    <i class="fa ${escapeHtml(item.icon)}"></i>
+                    <span>
+                        <span class="annotation-context-label">${escapeHtml(item.label)}</span>
+                        <span class="annotation-context-value">${escapeHtml(item.value)}</span>
+                    </span>
+                </span>
+            `).join('');
+        }
+
+        function renderAnnotationToolRail() {
+            const mode = getActiveAnnotationMode();
+            const target = document.getElementById('annotation-tool-rail');
+            if (!target) return;
+            target.innerHTML = mode.tools.map(tool => {
+                const action = tool.legacyAction || 'annotation-select-tool';
+                return `
+                    <button class="annotation-tool-button ${mode.activeTool === tool.id ? 'is-active' : ''}" data-action="${escapeHtml(action)}" data-tool="${escapeHtml(tool.id)}" aria-label="${escapeHtml(tool.label)}" type="button">
+                        <i class="fa ${escapeHtml(tool.icon)}"></i>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function getAnnotationViewerClass(mode) {
+            const classMap = {
+                classification: 'is-classification',
+                'object-detection': 'is-detection',
+                segmentation: 'is-segmentation',
+                keypoints: 'is-keypoints',
+                'ocr-document': 'is-ocr',
+                video: 'is-video',
+                '3d-point-cloud': 'is-pointcloud',
+                'medical-imaging': 'is-medical'
+            };
+            return classMap[mode.id] || 'is-classification';
+        }
+
+        function renderAnnotationObject(annotation, selectedId) {
+            const geometry = annotation.geometry || {};
+            const color = annotation.color || '#0d4f4a';
+            const isSelected = annotation.id === selectedId ? 'is-selected' : '';
+
+            if (geometry.type === 'bbox' || geometry.type === 'region') {
+                return `
+                    <button class="annotation-object ${isSelected}" data-action="annotation-select-annotation" data-annotation-id="${escapeHtml(annotation.id)}" style="--annotation-color:${escapeHtml(color)}; left:${geometry.x}%; top:${geometry.y}%; width:${geometry.width}%; height:${geometry.height}%;" type="button">
+                        <span class="annotation-object-label">${escapeHtml(annotation.label)}</span>
+                    </button>
+                `;
+            }
+
+            if (geometry.type === 'polygon') {
+                const xs = geometry.points.map(point => point[0]);
+                const ys = geometry.points.map(point => point[1]);
+                const left = Math.min(...xs);
+                const top = Math.min(...ys);
+                const width = Math.max(1, Math.max(...xs) - left);
+                const height = Math.max(1, Math.max(...ys) - top);
+                const points = geometry.points
+                    .map(point => `${((point[0] - left) / width) * 100}% ${((point[1] - top) / height) * 100}%`)
+                    .join(', ');
+                return `
+                    <button class="annotation-object annotation-polygon ${isSelected}" data-action="annotation-select-annotation" data-annotation-id="${escapeHtml(annotation.id)}" style="--annotation-color:${escapeHtml(color)}; --polygon-points:${points}; left:${left}%; top:${top}%; width:${width}%; height:${height}%;" type="button">
+                        <span class="annotation-object-label">${escapeHtml(annotation.label)}</span>
+                    </button>
+                `;
+            }
+
+            if (geometry.type === 'keypoints') {
+                return geometry.points.map(point => `
+                    <button class="annotation-keypoint" data-action="annotation-select-annotation" data-annotation-id="${escapeHtml(annotation.id)}" style="--annotation-color:${escapeHtml(color)}; left:${point.x}%; top:${point.y}%;" type="button">
+                        <span>${escapeHtml(point.name)}${point.visibility === 'occluded' ? ' · 遮挡' : ''}</span>
+                    </button>
+                `).join('');
+            }
+
+            if (geometry.type === 'track') {
+                const firstFrame = geometry.keyframes?.[0] || { x: 32, y: 42 };
+                const secondFrame = geometry.keyframes?.[1] || { x: firstFrame.x + 16, y: firstFrame.y + 8 };
+                const left = Math.max(4, Math.min(firstFrame.x, secondFrame.x) - 6);
+                const top = Math.max(8, Math.min(firstFrame.y, secondFrame.y) - 8);
+                const width = Math.max(12, Math.abs(secondFrame.x - firstFrame.x) + 12);
+                const height = Math.max(16, Math.abs(secondFrame.y - firstFrame.y) + 16);
+                return `
+                    <button class="annotation-object ${isSelected}" data-action="annotation-select-annotation" data-annotation-id="${escapeHtml(annotation.id)}" style="--annotation-color:${escapeHtml(color)}; left:${left}%; top:${top}%; width:${width}%; height:${height}%;" type="button">
+                        <span class="annotation-object-label">${escapeHtml(annotation.label)} · ${escapeHtml(geometry.trackId)}</span>
+                    </button>
+                `;
+            }
+
+            if (geometry.type === 'cuboid') {
+                const view = geometry.view || { x: 42, y: 42, width: 28, height: 24 };
+                return `
+                    <button class="annotation-object ${isSelected}" data-action="annotation-select-annotation" data-annotation-id="${escapeHtml(annotation.id)}" style="--annotation-color:${escapeHtml(color)}; left:${view.x}%; top:${view.y}%; width:${view.width}%; height:${view.height}%; transform: skew(-12deg);" type="button">
+                        <span class="annotation-object-label">${escapeHtml(annotation.label)} · ${escapeHtml(geometry.coordinateSystem)}</span>
+                    </button>
+                `;
+            }
+
+            if (geometry.type === 'medical-mask') {
+                const view = geometry.view || { x: 49, y: 48, width: 34, height: 46 };
+                return `
+                    <button class="annotation-mask ${isSelected}" data-action="annotation-select-annotation" data-annotation-id="${escapeHtml(annotation.id)}" style="--annotation-color:${escapeHtml(color)}; left:${view.x}%; top:${view.y}%; width:${view.width}%; height:${view.height}%;" type="button" aria-label="${escapeHtml(annotation.label)}"></button>
+                `;
+            }
+
+            return '';
+        }
+
+        function renderAnnotationDemoAsset(mode) {
+            const asset = mode.demoAsset;
+            if (!asset?.src) {
+                return '<div class="annotation-study-frame"></div>';
+            }
+
+            const fitClass = asset.fit === 'contain' ? 'is-contain' : '';
+            const sourceText = [asset.sourceLabel, asset.license].filter(Boolean).join(' · ');
+            return `
+                <img class="annotation-demo-asset ${fitClass}" data-annotation-demo-asset src="${escapeHtml(asset.src)}" alt="${escapeHtml(asset.alt || mode.assetTitle)}">
+                ${sourceText ? `<div class="annotation-demo-source">示例素材：${escapeHtml(sourceText)}</div>` : ''}
+            `;
+        }
+
+        function renderAnnotationDemoVideo(mode) {
+            const demoVideo = mode.demoVideo || {};
+            if (!demoVideo.src) return renderAnnotationDemoAsset(mode);
+            const sourceText = [demoVideo.sourceLabel, demoVideo.license].filter(Boolean).join(' · ');
+            const sourceName = demoVideo.src.split('/').pop() || demoVideo.src;
+            return `
+                <div class="annotation-video-shell annotation-platform-video-annotator" data-annotation-video-shell>
+                    <video class="annotation-video-player" data-annotation-demo-video src="${escapeHtml(demoVideo.src)}" controls autoplay loop muted playsinline preload="auto" aria-label="${escapeHtml(mode.assetTitle)}"></video>
+                    <div class="annotation-video-scrim" aria-hidden="true"></div>
+                    <span class="annotation-video-status is-loading" data-annotation-video-status>
+                        <i class="fa fa-spinner fa-spin"></i>视频加载中
+                    </span>
+                    <div class="annotation-video-secondary-controls" aria-label="视频素材来源">
+                        <span class="annotation-video-source-status" data-annotation-video-source-status>
+                            <i class="fa fa-film"></i><strong>${escapeHtml(sourceName)}</strong>
+                        </span>
+                        ${sourceText ? `<span>${escapeHtml(sourceText)}</span>` : ''}
+                    </div>
+                    <div class="annotation-video-primary-controls" aria-label="视频标注控制">
+                        <span class="annotation-video-time" data-annotation-video-time>
+                            <i class="fa fa-clock-o"></i>00:00 / 00:00
+                        </span>
+                        <span class="annotation-video-control-group">
+                            <button class="annotation-video-retry" data-annotation-video-retry type="button">
+                                <i class="fa fa-refresh"></i>重试加载
+                            </button>
+                            <a class="annotation-video-open-full" href="embodied.html" aria-label="打开完整视频标注器">
+                                <i class="fa fa-external-link"></i>完整视频标注器
+                            </a>
+                        </span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function formatAnnotationVideoTime(seconds) {
+            if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+            const total = Math.floor(seconds);
+            const minutes = Math.floor(total / 60);
+            const remaining = total % 60;
+            return `${String(minutes).padStart(2, '0')}:${String(remaining).padStart(2, '0')}`;
+        }
+
+        function initializeAnnotationVideoPlayback() {
+            document.querySelectorAll('#annotation-section [data-annotation-demo-video]').forEach(video => {
+                const viewer = video.closest('[data-annotation-viewer]');
+                const shell = video.closest('[data-annotation-video-shell]');
+                const status = viewer?.querySelector('[data-annotation-video-status]');
+                const sourceStatus = viewer?.querySelector('[data-annotation-video-source-status]');
+                const timeReadout = viewer?.querySelector('[data-annotation-video-time]');
+                const retryButton = viewer?.querySelector('[data-annotation-video-retry]');
+                const setVideoStatus = (message, icon = 'fa-spinner fa-spin', stateClass = '') => {
+                    if (!status) return;
+                    status.classList.remove('is-loading', 'is-playing', 'is-error');
+                    if (stateClass) status.classList.add(stateClass);
+                    status.innerHTML = `<i class="fa ${icon}"></i>${message}`;
+                    shell?.classList.toggle('has-error', stateClass === 'is-error');
+                };
+                const updateVideoTime = () => {
+                    if (!timeReadout) return;
+                    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+                    timeReadout.innerHTML = `<i class="fa fa-clock-o"></i>${formatAnnotationVideoTime(video.currentTime)} / ${formatAnnotationVideoTime(duration)}`;
+                };
+                const updateSourceStatus = () => {
+                    if (!sourceStatus) return;
+                    const sourceName = (video.currentSrc || video.src || '').split('/').pop() || '本地视频';
+                    const resolution = video.videoWidth && video.videoHeight ? `${video.videoWidth}x${video.videoHeight}` : '读取中';
+                    const duration = Number.isFinite(video.duration) ? formatAnnotationVideoTime(video.duration) : '读取中';
+                    sourceStatus.innerHTML = `<i class="fa fa-film"></i><strong>${escapeHtml(sourceName)}</strong><span>${escapeHtml(resolution)} · ${escapeHtml(duration)}</span>`;
+                };
+
+                video.muted = true;
+                video.loop = true;
+                video.playsInline = true;
+                video.preload = 'auto';
+                updateVideoTime();
+
+                const playDemoVideo = () => {
+                    if (video.readyState < 2) {
+                        setVideoStatus('视频加载中', 'fa-spinner fa-spin', 'is-loading');
+                    }
+
+                    const playPromise = video.play();
+                    if (playPromise?.catch) {
+                        playPromise
+                            .then(() => setVideoStatus('播放中', 'fa-play-circle', 'is-playing'))
+                            .catch(() => setVideoStatus('点击视频播放', 'fa-hand-pointer-o', ''));
+                    }
+                };
+
+                retryButton?.addEventListener('click', event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setVideoStatus('视频加载中', 'fa-spinner fa-spin', 'is-loading');
+                    video.load();
+                    window.requestAnimationFrame(playDemoVideo);
+                });
+                video.addEventListener('loadstart', () => setVideoStatus('视频加载中', 'fa-spinner fa-spin', 'is-loading'), { once: true });
+                video.addEventListener('waiting', () => setVideoStatus('视频缓冲中', 'fa-spinner fa-spin', 'is-loading'));
+                video.addEventListener('loadedmetadata', () => {
+                    updateSourceStatus();
+                    updateVideoTime();
+                });
+                video.addEventListener('timeupdate', updateVideoTime);
+                video.addEventListener('durationchange', updateVideoTime);
+                video.addEventListener('canplay', () => {
+                    updateSourceStatus();
+                    playDemoVideo();
+                }, { once: true });
+                video.addEventListener('playing', () => setVideoStatus('播放中', 'fa-play-circle', 'is-playing'));
+                video.addEventListener('pause', () => {
+                    if (!video.ended) setVideoStatus('已暂停', 'fa-pause-circle', '');
+                });
+                video.addEventListener('error', () => {
+                    setVideoStatus('视频加载失败', 'fa-exclamation-triangle', 'is-error');
+                    if (sourceStatus) sourceStatus.innerHTML = '<i class="fa fa-warning"></i><strong>视频无法加载</strong><span>请检查本地素材路径</span>';
+                });
+
+                video.load();
+                window.requestAnimationFrame(playDemoVideo);
+            });
+        }
+
+        function renderAnnotationModeMedia(mode) {
+            return mode.demoVideo?.src ? renderAnnotationDemoVideo(mode) : renderAnnotationDemoAsset(mode);
+        }
+
+        function renderAnnotationViewerBody(mode, selected) {
+            const objects = mode.annotations.map(annotation => renderAnnotationObject(annotation, mode.selectedAnnotationId)).join('');
+
+            if (mode.id === 'classification') {
+                return `
+                    ${renderAnnotationDemoAsset(mode)}
+                    <div class="annotation-classification-panel">
+                        ${mode.labels.map(label => `
+                            <button class="annotation-list-item ${selected?.label === label.label ? 'is-selected' : ''}" data-action="annotation-update-field" data-annotation-field="category" data-value="${escapeHtml(label.label)}" type="button">
+                                <span>${escapeHtml(label.label)}</span><i class="fa fa-check"></i>
+                            </button>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            if (mode.id === 'ocr-document') {
+                return `
+                    ${renderAnnotationDemoAsset(mode)}
+                    ${objects}
+                `;
+            }
+
+            if (mode.id === 'video') {
+                return `
+                    ${renderAnnotationDemoVideo(mode)}
+                    ${objects}
+                    <div class="annotation-video-timeline" aria-label="当前标注时间段">
+                        <div class="annotation-timeline-track">
+                            ${mode.annotations.map(annotation => {
+                                const [start, end] = annotation.geometry.frameRange;
+                                const left = Math.max(0, (start / 220) * 100);
+                                const width = Math.max(8, ((end - start) / 220) * 100);
+                                return `<span class="annotation-timeline-segment" style="--annotation-color:${escapeHtml(annotation.color)}; left:${left}%; width:${width}%"></span>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            if (mode.id === '3d-point-cloud') {
+                return `
+                    ${renderAnnotationDemoAsset(mode)}
+                    ${objects}
+                `;
+            }
+
+            if (mode.id === 'medical-imaging') {
+                return `
+                    ${renderAnnotationDemoAsset(mode)}
+                    ${objects}
+                    <div class="annotation-canvas-hint">模型建议仅作为辅助。边界不准时，选择左侧“补边界”或“擦除”。</div>
+                `;
+            }
+
+            return `${renderAnnotationModeMedia(mode)}${objects}`;
+        }
+
+        function renderAnnotationViewer() {
+            const mode = getActiveAnnotationMode();
+            const selected = getSelectedAnnotation(mode);
+            const target = document.getElementById('annotation-canvas-shell');
+            if (!target) return;
+
+            target.innerHTML = `
+                <div class="annotation-canvas-topbar">
+                    <div class="annotation-canvas-title">
+                        <strong>${escapeHtml(mode.assetTitle)}</strong>
+                        <span>${escapeHtml(mode.assetHint)}</span>
+                    </div>
+                    <div class="annotation-action-row">
+                        <button class="btn-outline" data-action="annotation-skip-task" type="button">
+                            <i class="fa fa-forward"></i>跳过
+                        </button>
+                        <button class="btn-outline" data-action="annotation-save-draft" type="button">
+                            <i class="fa fa-save"></i>保存草稿
+                        </button>
+                    </div>
+                </div>
+                <div class="annotation-viewer ${getAnnotationViewerClass(mode)}" data-annotation-viewer data-annotation-mode="${escapeHtml(mode.id)}" role="img" aria-label="${escapeHtml(mode.title)}">
+                    <span class="annotation-canvas-badge"><i class="fa ${escapeHtml(mode.icon)}"></i>${escapeHtml(mode.title)}</span>
+                    <span class="annotation-ai-badge">${escapeHtml(getAnnotationModeDisplayStandard(mode))}</span>
+                    ${renderAnnotationViewerBody(mode, selected)}
+                    <div class="annotation-interaction-surface" data-annotation-interaction-surface aria-label="标注交互区域"></div>
+                </div>
+                <div class="annotation-canvas-footer">
+                    <div class="annotation-action-row">
+                        <button class="btn-icon" data-action="annotation-prev-asset" aria-label="上一张" type="button">
+                            <i class="fa fa-step-backward"></i>
+                        </button>
+                        <button class="btn-icon" data-action="annotation-next-asset" aria-label="下一张" type="button">
+                            <i class="fa fa-step-forward"></i>
+                        </button>
+                        <button class="btn-outline" data-action="annotation-create-sample" type="button">
+                            <i class="fa fa-plus"></i>新增标注
+                        </button>
+                        <button class="btn-outline" data-action="annotation-reset" type="button">
+                            <i class="fa fa-refresh"></i>重置本任务
+                        </button>
+                    </div>
+                    <button class="btn-primary" data-action="annotation-submit-task" type="button">
+                        <i class="fa fa-check"></i>提交复核
+                    </button>
+                </div>
+            `;
+            initializeAnnotationVideoPlayback();
+        }
+
+        function renderAnnotationInspector() {
+            const mode = getActiveAnnotationMode();
+            const selected = getSelectedAnnotation(mode);
+            const target = document.getElementById('annotation-inspector');
+            if (!target) return;
+
+            const annotationList = mode.annotations.length
+                ? mode.annotations.map(annotation => `
+                    <button class="annotation-list-item ${annotation.id === mode.selectedAnnotationId ? 'is-selected' : ''}" data-action="annotation-select-annotation" data-annotation-id="${escapeHtml(annotation.id)}" type="button">
+                        <span>
+                            <strong>${escapeHtml(annotation.label)}</strong>
+                            <small class="block text-gray-500 dark:text-gray-400">${escapeHtml(annotation.id)}</small>
+                        </span>
+                        <i class="fa ${annotation.id === mode.selectedAnnotationId ? 'fa-check-circle' : 'fa-circle-o'}"></i>
+                    </button>
+                `).join('')
+                : '<div class="annotation-empty-state">当前样本还没有标注。请点击“新增标注”。</div>';
+
+            const fieldControls = selected
+                ? mode.fieldSchema.map(field => {
+                    const value = selected.attributes?.[field.key] || '';
+                    if (field.type === 'text') {
+                        return `
+                            <label>
+                                <span class="block text-xs text-gray-500 dark:text-gray-400 mb-1">${escapeHtml(field.label)}</span>
+                                <input class="input-field" data-annotation-field="${escapeHtml(field.key)}" value="${escapeHtml(value)}">
+                            </label>
+                        `;
+                    }
+                    return `
+                        <label>
+                            <span class="block text-xs text-gray-500 dark:text-gray-400 mb-1">${escapeHtml(field.label)}</span>
+                            <select class="input-field" data-annotation-field="${escapeHtml(field.key)}">
+                                ${field.options.map(option => `<option ${option === value ? 'selected' : ''}>${escapeHtml(option)}</option>`).join('')}
+                            </select>
+                        </label>
+                    `;
+                }).join('')
+                : '';
+
+            target.innerHTML = `
+                <div class="annotation-inspector-section">
+                    <div>
+                        <p class="annotation-card-label">ANNOTATIONS</p>
+                        <h3 class="mt-1">标注对象</h3>
+                    </div>
+                    <div class="annotation-inspector-list">${annotationList}</div>
+                    <button class="btn-outline w-full" data-action="annotation-delete-annotation" type="button">
+                        <i class="fa fa-trash"></i>删除选中标注
+                    </button>
+                </div>
+                <div class="annotation-inspector-section">
+                    <h3>标签和属性</h3>
+                    <span class="annotation-label-pill" style="background:${selected ? `${selected.color}22` : 'rgba(13,79,74,.1)'}; color:${selected?.color || '#0d4f4a'}">
+                        <span class="w-2 h-2 rounded-full" style="background:${selected?.color || '#0d4f4a'}"></span>${escapeHtml(selected?.label || '未选择')}
+                    </span>
+                    <div class="annotation-field-grid">${fieldControls}</div>
+                </div>
+                <div class="annotation-inspector-section">
+                    <h3>测量结果</h3>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <span class="block text-xs text-gray-500 dark:text-gray-400">${mode.id === 'medical-imaging' ? '最大直径' : '几何摘要'}</span>
+                            <strong class="ds-num text-lg" data-annotation-measurement="maxDiameter">待计算</strong>
+                        </div>
+                        <div>
+                            <span class="block text-xs text-gray-500 dark:text-gray-400">${mode.id === 'medical-imaging' ? '估算体积' : '数量 / 范围'}</span>
+                            <strong class="ds-num text-lg" data-annotation-measurement="estimatedVolume">待计算</strong>
+                        </div>
+                    </div>
+                </div>
+                <div class="annotation-inspector-section">
+                    <h3>复核检查</h3>
+                    <div id="annotation-quality-checks" class="annotation-quality-checks" aria-live="polite"></div>
+                </div>
+                <div class="annotation-inspector-section">
+                    <div class="annotation-quick-notes">
+                        <div>
+                            <h3>快速备注</h3>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">选择常见结论，避免长文本输入。</p>
+                        </div>
+                        <div id="annotation-quick-notes" class="annotation-quick-note-grid" aria-label="快速备注"></div>
+                        <div id="annotation-selected-note" class="annotation-selected-note" aria-live="polite">尚未选择备注。</div>
+                        <button class="btn-outline w-full" data-action="annotation-custom-note" type="button">
+                            <i class="fa fa-pencil"></i>补充说明
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            renderAnnotationMeasurements();
+            renderAnnotationQualityChecks();
+            renderAnnotationQuickNotes();
+        }
+
+        function calculateAnnotationMeasurements(annotation = getSelectedAnnotation()) {
+            if (!annotation) return null;
+            const geometry = annotation.geometry || annotation.maskGeometry || {};
+
+            if (geometry.type === 'medical-mask') {
+                const maxDiameter = Math.max(geometry.widthPx, geometry.heightPx) * geometry.pixelSpacingCm;
+                const estimatedVolume = geometry.areaPx * geometry.pixelSpacingCm * geometry.pixelSpacingCm * geometry.sliceThicknessCm;
+                return {
+                    maxDiameter: `${maxDiameter.toFixed(2)} cm`,
+                    estimatedVolume: `${estimatedVolume.toFixed(2)} cm³`
+                };
+            }
+
+            if (geometry.type === 'bbox' || geometry.type === 'region') {
+                return {
+                    maxDiameter: `${Math.round(geometry.width)}% x ${Math.round(geometry.height)}%`,
+                    estimatedVolume: `${annotation.label}`
+                };
+            }
+
+            if (geometry.type === 'polygon') {
+                return {
+                    maxDiameter: `${geometry.points.length} 点`,
+                    estimatedVolume: `${geometry.area || 0} px²`
+                };
+            }
+
+            if (geometry.type === 'keypoints') {
+                const visible = geometry.points.filter(point => point.visibility !== 'occluded').length;
+                return {
+                    maxDiameter: `${visible}/${geometry.points.length} 可见`,
+                    estimatedVolume: '骨架'
+                };
+            }
+
+            if (geometry.type === 'track') {
+                return {
+                    maxDiameter: `${geometry.frameRange[0]}-${geometry.frameRange[1]} 帧`,
+                    estimatedVolume: geometry.trackId
+                };
+            }
+
+            if (geometry.type === 'cuboid') {
+                return {
+                    maxDiameter: `${geometry.dimensions.length}m`,
+                    estimatedVolume: `${geometry.dimensions.width} x ${geometry.dimensions.height}m`
+                };
+            }
+
+            return { maxDiameter: '已记录', estimatedVolume: '1 项' };
+        }
+
+        function renderAnnotationMeasurements() {
+            const measurements = calculateAnnotationMeasurements();
+            document.querySelectorAll('[data-annotation-measurement]').forEach(target => {
+                const key = target.getAttribute('data-annotation-measurement');
+                target.textContent = measurements?.[key] || '待计算';
+            });
+        }
+
+        function validateAnnotationMode(mode = getActiveAnnotationMode()) {
+            const selected = getSelectedAnnotation(mode);
+            const checks = [];
+            const missingFields = selected
+                ? mode.fieldSchema.filter(field => !selected.attributes?.[field.key]).map(field => field.label)
+                : mode.fieldSchema.map(field => field.label);
+            const geometry = selected?.geometry || {};
+
+            checks.push({
+                id: 'label-present',
+                status: selected ? 'pass' : 'warning',
+                text: selected ? `已选择 ${selected.label}。` : '请先新增或选择一个标注对象。',
+                source: mode.standard
+            });
+            checks.push({
+                id: 'required-fields',
+                status: missingFields.length === 0 ? 'pass' : 'warning',
+                text: missingFields.length === 0 ? '必要字段已填写。' : `请补齐：${missingFields.join('、')}。`,
+                source: 'Label schema'
+            });
+
+            if (mode.id === 'medical-imaging') {
+                const clean = geometry.closedContour && geometry.disconnectedFragments === 0 && geometry.selfIntersections === 0;
+                checks.push({
+                    id: 'medical-contour',
+                    status: clean ? 'pass' : 'warning',
+                    text: clean ? '分割边界连续，未检测到断裂、孤立碎片或自交。' : '分割边界需要修正后再提交。',
+                    source: 'DICOM SEG/SR planning'
+                });
+            } else if (mode.id === 'object-detection') {
+                checks.push({
+                    id: 'bbox-size',
+                    status: geometry.width > 2 && geometry.height > 2 ? 'pass' : 'warning',
+                    text: geometry.width > 2 && geometry.height > 2 ? '矩形框尺寸有效。' : '矩形框过小，需要重新框选。',
+                    source: 'COCO-like bbox'
+                });
+            } else if (mode.id === 'segmentation') {
+                checks.push({
+                    id: 'polygon-closed',
+                    status: geometry.closed ? 'pass' : 'warning',
+                    text: geometry.closed ? '多边形已闭合。' : '多边形需要闭合后才能提交。',
+                    source: 'COCO-like segmentation'
+                });
+            } else if (mode.id === 'ocr-document') {
+                checks.push({
+                    id: 'ocr-text',
+                    status: selected?.attributes?.text ? 'pass' : 'warning',
+                    text: selected?.attributes?.text ? '识别文本已校对。' : '文本字段不能为空。',
+                    source: 'Label Studio-like OCR'
+                });
+            } else if (mode.id === 'video') {
+                checks.push({
+                    id: 'track-range',
+                    status: geometry.frameRange?.[1] > geometry.frameRange?.[0] ? 'pass' : 'warning',
+                    text: '事件起止帧和轨迹 ID 已记录。',
+                    source: 'OpenLABEL-like frames'
+                });
+            } else if (mode.id === '3d-point-cloud') {
+                checks.push({
+                    id: 'cuboid-dimensions',
+                    status: geometry.dimensions?.length > 0 ? 'pass' : 'warning',
+                    text: '3D 框尺寸、中心点和坐标系已记录。',
+                    source: 'OpenLABEL-like cuboids'
+                });
+            } else if (mode.id === 'keypoints') {
+                checks.push({
+                    id: 'keypoint-order',
+                    status: geometry.points?.length > 0 ? 'pass' : 'warning',
+                    text: '关键点顺序和遮挡状态已记录。',
+                    source: 'COCO-like keypoints'
+                });
+            } else {
+                checks.push({
+                    id: 'classification-tag',
+                    status: selected?.attributes?.category ? 'pass' : 'warning',
+                    text: '分类标签已记录。',
+                    source: 'Label Studio-like tags'
+                });
+            }
+
+            return checks;
+        }
+
+        function renderAnnotationQualityChecks() {
+            const target = document.getElementById('annotation-quality-checks');
+            if (!target) return;
+            target.innerHTML = validateAnnotationMode().map(check => `
+                <div class="annotation-quality-check ${check.status === 'warning' ? 'is-warning' : ''}" data-quality-rule="${escapeHtml(check.id)}">
+                    <i class="fa ${check.status === 'warning' ? 'fa-exclamation-triangle' : 'fa-check-circle'}"></i>
+                    <span>
+                        ${escapeHtml(check.text)}
+                        <span class="annotation-quality-source">依据：${escapeHtml(check.source)}</span>
+                    </span>
+                </div>
+            `).join('');
+        }
+
+        function getAnnotationMediaUri(mode) {
+            return mode.demoAsset?.src || mode.demoVideo?.src || mode.assetTitle;
+        }
+
+        function getAnnotationSourceUri(mode) {
+            return mode.demoAsset?.sourceUrl || mode.demoVideo?.sourceUrl || '';
+        }
+
+        function getAnnotationMediaLicense(mode) {
+            return mode.demoAsset?.license || mode.demoVideo?.license || '';
+        }
+
+        function getAnnotationQuickNoteTemplates() {
+            const mode = getActiveAnnotationMode();
+            const selected = getSelectedAnnotation(mode);
+            return mode.quickNotes.map((note, index) => ({
+                id: `${mode.id}-note-${index}`,
+                label: note,
+                note,
+                attribute: mode.label,
+                source: mode.id === 'medical-imaging'
+                    ? annotationLabelResearchSources.regionResult
+                    : { label: mode.standard, url: 'internal://xingju/annotation-mode-registry' },
+                selected
+            }));
+        }
+
+        function renderAnnotationQuickNotes() {
+            const target = document.getElementById('annotation-quick-notes');
+            const selectedNote = document.getElementById('annotation-selected-note');
+            const selected = getSelectedAnnotation();
+            if (!target) return;
+            const currentNote = selected?.clinicalContext?.note || selected?.attributes?.note || '';
+            target.innerHTML = getAnnotationQuickNoteTemplates().map(template => `
+                <button type="button" class="annotation-quick-note ${currentNote === template.note ? 'is-selected' : ''}" data-action="annotation-quick-note" data-note-template="${escapeHtml(template.id)}" data-source-url="${escapeHtml(template.source.url)}">
+                    <span>${escapeHtml(template.label)}</span>
+                    <span class="annotation-quick-note-source">${escapeHtml(template.attribute)} · ${escapeHtml(template.source.label)}</span>
+                </button>
+            `).join('');
+            if (selectedNote) selectedNote.textContent = currentNote || '尚未选择备注。';
+        }
+
+        function applyAnnotationQuickNote(sourceElement) {
+            const template = getAnnotationQuickNoteTemplates().find(item => item.id === sourceElement.dataset.noteTemplate);
+            const selected = getSelectedAnnotation();
+            if (!template || !selected) return;
+            if (selected.clinicalContext) {
+                selected.clinicalContext.note = template.note;
+            } else {
+                selected.attributes = { ...selected.attributes, note: template.note };
+            }
+            recordAnnotationHistory(`快速备注：${template.note}`);
+            renderAnnotationInspector();
+            renderAnnotationHistory();
+            renderAnnotationExportPreview();
+            showActionToast('备注已记录', template.note);
+        }
+
+        function renderAnnotationHistory() {
+            const target = document.getElementById('annotation-history-log');
+            if (!target) return;
+            target.innerHTML = annotationStudioState.history.length
+                ? annotationStudioState.history.map(item => `<div class="annotation-quality-check"><i class="fa fa-history"></i><span>${escapeHtml(item)}</span></div>`).join('')
+                : '<div class="annotation-empty-state">暂无操作记录。</div>';
+        }
+
+        function getCocoExport(mode) {
+            const mediaUri = getAnnotationMediaUri(mode);
+            return {
+                format: 'COCO-like',
+                images: [{ id: mode.assetTitle, file_name: mediaUri, demo_asset_uri: mediaUri, source_uri: getAnnotationSourceUri(mode), license: getAnnotationMediaLicense(mode) }],
+                categories: mode.labels.map((label, index) => ({ id: index + 1, name: label.label })),
+                annotations: mode.annotations.map((annotation, index) => ({
+                    id: index + 1,
+                    image_id: mode.assetTitle,
+                    category_id: Math.max(1, mode.labels.findIndex(label => label.label === annotation.label) + 1),
+                    bbox: annotation.geometry.type === 'bbox' ? [annotation.geometry.x, annotation.geometry.y, annotation.geometry.width, annotation.geometry.height] : undefined,
+                    segmentation: annotation.geometry.type === 'polygon' ? [annotation.geometry.points.flat()] : undefined,
+                    keypoints: annotation.geometry.type === 'keypoints' ? annotation.geometry.points.flatMap(point => [point.x, point.y, point.visibility === 'occluded' ? 1 : 2]) : undefined,
+                    attributes: annotation.attributes
+                }))
+            };
+        }
+
+        function getLabelStudioExport(mode) {
+            const mediaUri = getAnnotationMediaUri(mode);
+            return {
+                format: 'Label Studio-like',
+                data: { asset: mode.assetTitle, demo_asset_uri: mediaUri, source_uri: getAnnotationSourceUri(mode), license: getAnnotationMediaLicense(mode) },
+                annotations: [{
+                    result: mode.annotations.map(annotation => ({
+                        id: annotation.id,
+                        from_name: annotation.geometry.type === 'region' ? 'ocr' : 'label',
+                        to_name: 'asset',
+                        type: annotation.geometry.type === 'region' ? 'textarea' : 'choices',
+                        value: {
+                            labels: [annotation.label],
+                            text: annotation.attributes?.text ? [annotation.attributes.text] : undefined,
+                            x: annotation.geometry.x,
+                            y: annotation.geometry.y,
+                            width: annotation.geometry.width,
+                            height: annotation.geometry.height
+                        }
+                    }))
+                }]
+            };
+        }
+
+        function getOpenLabelExport(mode) {
+            return {
+                format: 'OpenLABEL-like',
+                openlabel: {
+                    metadata: {
+                        schema_version: '1.0.0',
+                        project: mode.title,
+                        asset: mode.assetTitle,
+                        media_uri: getAnnotationMediaUri(mode),
+                        demo_asset_uri: getAnnotationMediaUri(mode),
+                        source_uri: getAnnotationSourceUri(mode),
+                        license: getAnnotationMediaLicense(mode)
+                    },
+                    coordinate_systems: mode.id === '3d-point-cloud' ? { lidar_top: { type: 'local_cs' } } : {},
+                    frames: {
+                        '0': {
+                            objects: Object.fromEntries(mode.annotations.map(annotation => [
+                                annotation.id,
+                                {
+                                    name: annotation.label,
+                                    type: annotation.label,
+                                    object_data: annotation.geometry.type === 'cuboid'
+                                        ? { cuboid: [{ val: [annotation.geometry.center.x, annotation.geometry.center.y, annotation.geometry.center.z, annotation.geometry.dimensions.length, annotation.geometry.dimensions.width, annotation.geometry.dimensions.height, annotation.geometry.rotation.yaw] }] }
+                                        : { bbox: [{ val: annotation.geometry.keyframes?.[0] || annotation.geometry.frameRange }] }
+                                }
+                            ]))
+                        }
+                    }
+                }
+            };
+        }
+
+        function getMedicalExport(mode) {
+            const annotation = getSelectedAnnotation(mode);
+            return {
+                format: 'DICOM SEG/SR planning',
+                study: {
+                    task: mode.title,
+                    asset: mode.assetTitle,
+                    demo_asset_uri: getAnnotationMediaUri(mode),
+                    source_uri: getAnnotationSourceUri(mode),
+                    license: getAnnotationMediaLicense(mode),
+                    segmentSequence: mode.annotations.map(item => ({
+                        segmentLabel: item.label,
+                        segmentAlgorithmType: item.prediction?.source === 'model' ? 'SEMIAUTOMATIC' : 'MANUAL',
+                        trackingIdentifier: item.id
+                    })),
+                    measurements: calculateAnnotationMeasurements(annotation),
+                    notes: annotation?.clinicalContext?.note || ''
+                }
+            };
+        }
+
+        function exportAnnotationModePayload(mode = getActiveAnnotationMode()) {
+            if (['classification', 'object-detection', 'segmentation', 'keypoints'].includes(mode.id)) {
+                return getCocoExport(mode);
+            }
+            if (mode.id === 'ocr-document') return getLabelStudioExport(mode);
+            if (['video', '3d-point-cloud'].includes(mode.id)) return getOpenLabelExport(mode);
+            return getMedicalExport(mode);
+        }
+
+        function renderAnnotationExportPreview() {
+            const mode = getActiveAnnotationMode();
+            const target = document.getElementById('annotation-export-preview');
+            if (!target) return;
+            annotationStudioState.lastExportMode = mode.id;
+            target.textContent = JSON.stringify(exportAnnotationModePayload(mode), null, 2);
+        }
+
+        function setAnnotationMode(modeId, options = {}) {
+            if (!annotationModeRegistry[modeId]) return;
+            annotationStudioState.activeMode = modeId;
+            const mode = getActiveAnnotationMode();
+            mode.selectedAnnotationId = mode.selectedAnnotationId || mode.annotations[0]?.id || '';
+            if (!options.silent) {
+                recordAnnotationHistory(`切换到 ${mode.label}`);
+                showActionToast('标注器已切换', `${mode.label} 使用${getAnnotationModeDisplayStandard(mode)}。`);
+            }
+            renderAnnotationStudio();
+        }
+
+        function selectAnnotationTool(sourceElement) {
+            const mode = getActiveAnnotationMode();
+            const toolId = sourceElement.dataset.tool || sourceElement.getAttribute('aria-label') || mode.tools[0]?.id;
+            mode.activeTool = toolId;
+            recordAnnotationHistory(`选择工具：${mode.tools.find(tool => tool.id === toolId)?.label || toolId}`);
+            renderAnnotationToolRail();
+            renderAnnotationViewer();
+            bindAnnotationActions();
+            bindAnnotationCanvasInteractions();
+        }
+
+        function createDefaultAnnotation(mode) {
+            const label = mode.labels[0] || { label: '新标注', color: mode.tone };
+            const id = `${mode.id}-${Date.now().toString(36)}`;
+            const base = {
+                id,
+                label: label.label,
+                color: label.color,
+                attributes: Object.fromEntries(mode.fieldSchema.map(field => [field.key, field.options?.[0] || '待填写']))
+            };
+            const geometryByMode = {
+                classification: { type: 'tag' },
+                'object-detection': { type: 'bbox', x: 28, y: 36, width: 24, height: 22 },
+                segmentation: { type: 'polygon', points: [[26, 68], [44, 44], [66, 50], [72, 76], [45, 84]], area: 1480, closed: true },
+                keypoints: { type: 'keypoints', points: [{ name: '点1', x: 42, y: 38, visibility: 'visible' }, { name: '点2', x: 54, y: 52, visibility: 'visible' }] },
+                'ocr-document': { type: 'region', x: 24, y: 46, width: 30, height: 8 },
+                video: { type: 'track', trackId: `T-${mode.annotations.length + 1}`, frameRange: [40, 88], keyframes: [{ frame: 40, x: 38, y: 52 }, { frame: 88, x: 50, y: 56 }] },
+                '3d-point-cloud': { type: 'cuboid', center: { x: 6, y: 2, z: 1 }, dimensions: { length: 3.8, width: 1.6, height: 1.5 }, rotation: { yaw: 0.4 }, coordinateSystem: 'lidar_top' },
+                'medical-imaging': { type: 'medical-mask', widthPx: 54, heightPx: 62, areaPx: 18000, pixelSpacingCm: 0.0348, sliceThicknessCm: 0.38, closedContour: true, disconnectedFragments: 0, selfIntersections: 0 }
+            };
+            return {
+                ...base,
+                geometry: geometryByMode[mode.id],
+                clinicalContext: mode.id === 'medical-imaging' ? { nearVessel: false, note: '' } : undefined
+            };
+        }
+
+        function createAnnotationSample() {
+            const mode = getActiveAnnotationMode();
+            const annotation = createDefaultAnnotation(mode);
+            mode.annotations.push(annotation);
+            mode.selectedAnnotationId = annotation.id;
+            recordAnnotationHistory(`新增 ${annotation.label} 标注`);
+            renderAnnotationStudio();
+        }
+
+        function selectAnnotationById(annotationId) {
+            const mode = getActiveAnnotationMode();
+            if (!mode.annotations.some(annotation => annotation.id === annotationId)) return;
+            mode.selectedAnnotationId = annotationId;
+            renderAnnotationViewer();
+            renderAnnotationInspector();
+            renderAnnotationExportPreview();
+            bindAnnotationActions();
+            bindAnnotationCanvasInteractions();
+        }
+
+        function clampAnnotationPercent(value, min = 0, max = 100) {
+            return Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+        }
+
+        function getAnnotationPointerPoint(viewer, event) {
+            const rect = viewer.getBoundingClientRect();
+            return {
+                x: clampAnnotationPercent(((event.clientX - rect.left) / rect.width) * 100),
+                y: clampAnnotationPercent(((event.clientY - rect.top) / rect.height) * 100)
+            };
+        }
+
+        function getAnnotationInteractionRect(start, end, fallbackWidth = 16, fallbackHeight = 14) {
+            const rawLeft = Math.min(start.x, end.x);
+            const rawTop = Math.min(start.y, end.y);
+            const rawWidth = Math.abs(end.x - start.x);
+            const rawHeight = Math.abs(end.y - start.y);
+            const width = Math.max(rawWidth, fallbackWidth);
+            const height = Math.max(rawHeight, fallbackHeight);
+            const centerX = rawWidth < 3 ? start.x : rawLeft + rawWidth / 2;
+            const centerY = rawHeight < 3 ? start.y : rawTop + rawHeight / 2;
+            return {
+                x: clampAnnotationPercent(centerX - width / 2, 0, 100 - width),
+                y: clampAnnotationPercent(centerY - height / 2, 0, 100 - height),
+                width: clampAnnotationPercent(width, 4, 94),
+                height: clampAnnotationPercent(height, 4, 90)
+            };
+        }
+
+        function getInteractionLabel(mode) {
+            const selected = getSelectedAnnotation(mode);
+            return mode.labels.find(label => label.label === selected?.label) || mode.labels[0] || { label: '新标注', color: mode.tone };
+        }
+
+        function getPolygonBoundingRect(points) {
+            const xs = points.map(point => point[0]);
+            const ys = points.map(point => point[1]);
+            const x = Math.min(...xs);
+            const y = Math.min(...ys);
+            return {
+                x,
+                y,
+                width: Math.max(...xs) - x,
+                height: Math.max(...ys) - y
+            };
+        }
+
+        function rectToPolygon(rect) {
+            return [
+                [rect.x, rect.y + rect.height],
+                [rect.x + rect.width * 0.18, rect.y + rect.height * 0.16],
+                [rect.x + rect.width * 0.78, rect.y],
+                [rect.x + rect.width, rect.y + rect.height * 0.72],
+                [rect.x + rect.width * 0.42, rect.y + rect.height]
+            ].map(point => point.map(value => Math.round(value * 10) / 10));
+        }
+
+        function addOrSelectInteractionAnnotation(mode, annotation, message) {
+            if (!mode.annotations.some(item => item.id === annotation.id)) {
+                mode.annotations.push(annotation);
+            }
+            mode.selectedAnnotationId = annotation.id;
+            recordAnnotationHistory(message);
+            renderAnnotationStudio();
+            showActionToast('标注已更新', message);
+            return true;
+        }
+
+        function createAnnotationFromCanvasInteraction(mode, start, end) {
+            if (!mode || mode.id === 'classification') return false;
+            const label = getInteractionLabel(mode);
+            const rect = getAnnotationInteractionRect(start, end);
+            const selected = getSelectedAnnotation(mode);
+            const annotation = createDefaultAnnotation(mode);
+            annotation.label = label.label;
+            annotation.color = label.color;
+
+            if (mode.id === 'object-detection') {
+                annotation.attributes = { ...annotation.attributes, label: label.label };
+                annotation.geometry = { type: 'bbox', ...rect };
+                return addOrSelectInteractionAnnotation(mode, annotation, `框选 ${label.label}`);
+            }
+
+            if (mode.id === 'segmentation') {
+                if (mode.activeTool === 'erase' && selected) {
+                    mode.annotations = mode.annotations.filter(item => item.id !== selected.id);
+                    mode.selectedAnnotationId = mode.annotations[0]?.id || '';
+                    recordAnnotationHistory(`擦除 ${selected.label}`);
+                    renderAnnotationStudio();
+                    showActionToast('区域已擦除', `${selected.label} 已从当前样本移除。`);
+                    return true;
+                }
+                if (mode.activeTool === 'brush' && selected?.geometry?.type === 'polygon') {
+                    const current = getPolygonBoundingRect(selected.geometry.points);
+                    const merged = {
+                        x: Math.min(current.x, rect.x),
+                        y: Math.min(current.y, rect.y),
+                        width: Math.max(current.x + current.width, rect.x + rect.width) - Math.min(current.x, rect.x),
+                        height: Math.max(current.y + current.height, rect.y + rect.height) - Math.min(current.y, rect.y)
+                    };
+                    selected.geometry.points = rectToPolygon(merged);
+                    selected.geometry.area = Math.round(merged.width * merged.height * 10);
+                    selected.geometry.closed = true;
+                    return addOrSelectInteractionAnnotation(mode, selected, `补充 ${selected.label} 边界`);
+                }
+                annotation.attributes = { ...annotation.attributes, label: label.label, boundary: '已闭合' };
+                annotation.geometry = { type: 'polygon', points: rectToPolygon(rect), area: Math.round(rect.width * rect.height * 10), closed: true };
+                return addOrSelectInteractionAnnotation(mode, annotation, `圈出 ${label.label} 区域`);
+            }
+
+            if (mode.id === 'keypoints') {
+                const target = selected?.geometry?.type === 'keypoints' ? selected : annotation;
+                const points = target.geometry?.points ? [...target.geometry.points] : [];
+                const pointLabel = mode.labels[points.length % Math.max(1, mode.labels.length)]?.label || `点${points.length + 1}`;
+                points.push({
+                    name: pointLabel,
+                    x: Math.round(start.x * 10) / 10,
+                    y: Math.round(start.y * 10) / 10,
+                    visibility: mode.activeTool === 'occluded' ? 'occluded' : 'visible'
+                });
+                target.label = '行人骨架';
+                target.color = label.color;
+                target.geometry = { type: 'keypoints', points };
+                return addOrSelectInteractionAnnotation(mode, target, `放置关键点：${pointLabel}`);
+            }
+
+            if (mode.id === 'ocr-document') {
+                annotation.attributes = { ...annotation.attributes, fieldType: label.label, text: '待校对' };
+                annotation.geometry = { type: 'region', ...rect };
+                return addOrSelectInteractionAnnotation(mode, annotation, `框选 OCR 字段：${label.label}`);
+            }
+
+            if (mode.id === 'video') {
+                const video = document.querySelector('#annotation-section [data-annotation-demo-video]');
+                const frameRate = 15;
+                const currentFrame = Math.round(((video?.currentTime || 0) * frameRate) || (mode.assetIndex || 0));
+                annotation.attributes = { ...annotation.attributes, event: label.label, trackId: `T-${String(mode.annotations.length + 1).padStart(3, '0')}` };
+                annotation.geometry = {
+                    type: 'track',
+                    trackId: annotation.attributes.trackId,
+                    frameRange: [currentFrame, currentFrame + Math.max(20, Math.round(rect.width + rect.height))],
+                    keyframes: [
+                        { frame: currentFrame, x: Math.round(start.x), y: Math.round(start.y) },
+                        { frame: currentFrame + 30, x: Math.round(end.x), y: Math.round(end.y) }
+                    ]
+                };
+                return addOrSelectInteractionAnnotation(mode, annotation, `创建视频轨迹：${annotation.attributes.trackId}`);
+            }
+
+            if (mode.id === '3d-point-cloud') {
+                annotation.attributes = { ...annotation.attributes, label: label.label, coordinateSystem: 'lidar_top' };
+                annotation.geometry = {
+                    type: 'cuboid',
+                    center: {
+                        x: Number(((rect.x - 50) / 3).toFixed(1)),
+                        y: Number(((50 - rect.y) / 3).toFixed(1)),
+                        z: 0.9
+                    },
+                    dimensions: {
+                        length: Number(Math.max(1.4, rect.width / 6).toFixed(1)),
+                        width: Number(Math.max(0.8, rect.height / 9).toFixed(1)),
+                        height: 1.6
+                    },
+                    rotation: { yaw: Number(((end.x - start.x) / 50).toFixed(2)) },
+                    coordinateSystem: 'lidar_top',
+                    view: rect
+                };
+                return addOrSelectInteractionAnnotation(mode, annotation, `放置 3D 框：${label.label}`);
+            }
+
+            if (mode.id === 'medical-imaging') {
+                const target = selected?.geometry?.type === 'medical-mask' ? selected : annotation;
+                const view = {
+                    x: rect.x + rect.width / 2,
+                    y: rect.y + rect.height / 2,
+                    width: mode.activeTool === 'erase' ? Math.max(8, rect.width * 0.72) : rect.width,
+                    height: mode.activeTool === 'erase' ? Math.max(8, rect.height * 0.72) : rect.height
+                };
+                target.label = label.label;
+                target.color = label.color;
+                target.attributes = { ...target.attributes, 形态: target.attributes?.形态 || '不规则', 密度: target.attributes?.密度 || '实性' };
+                target.clinicalContext = target.clinicalContext || { nearVessel: false, note: '' };
+                target.geometry = {
+                    type: 'medical-mask',
+                    view,
+                    widthPx: Math.round(view.width * 2.1),
+                    heightPx: Math.round(view.height * 2.1),
+                    areaPx: Math.round(view.width * view.height * 42),
+                    pixelSpacingCm: 0.0348,
+                    sliceThicknessCm: 0.38,
+                    closedContour: true,
+                    disconnectedFragments: 0,
+                    selfIntersections: 0
+                };
+                return addOrSelectInteractionAnnotation(mode, target, mode.activeTool === 'erase' ? '擦除多余医学区域' : '调整医学分割区域');
+            }
+
+            return false;
+        }
+
+        function bindAnnotationCanvasInteractions() {
+            document.querySelectorAll('#annotation-section [data-annotation-viewer]').forEach(viewer => {
+                if (viewer.dataset.annotationCanvasBound === 'true') return;
+                viewer.dataset.annotationCanvasBound = 'true';
+                const shouldIgnorePointer = target => {
+                    if (target.closest?.('.annotation-classification-panel, .annotation-canvas-badge, .annotation-ai-badge, .annotation-video-credit, .annotation-canvas-hint')) return true;
+                    if (target.tagName === 'VIDEO') return true;
+                    const isAnnotationObject = target.closest?.('.annotation-object, .annotation-keypoint, .annotation-mask');
+                    return Boolean(target.closest?.('button, input, select, textarea, a') && !isAnnotationObject);
+                };
+                viewer.addEventListener('pointerdown', event => {
+                    const mode = getActiveAnnotationMode();
+                    if (mode.id === 'classification' || event.button > 0) return;
+                    if (shouldIgnorePointer(event.target)) return;
+                    viewer.dataset.dragStart = JSON.stringify(getAnnotationPointerPoint(viewer, event));
+                    try {
+                        viewer.setPointerCapture?.(event.pointerId);
+                    } catch (error) {
+                        // Synthetic QA events do not always register an active pointer.
+                    }
+                    event.preventDefault();
+                }, true);
+                viewer.addEventListener('pointerup', event => {
+                    const mode = getActiveAnnotationMode();
+                    if (mode.id === 'classification' || !viewer.dataset.dragStart) return;
+                    const start = JSON.parse(viewer.dataset.dragStart);
+                    const end = getAnnotationPointerPoint(viewer, event);
+                    delete viewer.dataset.dragStart;
+                    try {
+                        viewer.releasePointerCapture?.(event.pointerId);
+                    } catch (error) {
+                        // Synthetic QA events do not always register an active pointer.
+                    }
+                    event.preventDefault();
+                    createAnnotationFromCanvasInteraction(mode, start, end);
+                }, true);
+                viewer.addEventListener('pointercancel', () => {
+                    delete viewer.dataset.dragStart;
+                }, true);
+            });
+        }
+
+        function deleteSelectedAnnotation() {
+            const mode = getActiveAnnotationMode();
+            if (!mode.selectedAnnotationId) return;
+            const removed = getSelectedAnnotation(mode);
+            mode.annotations = mode.annotations.filter(annotation => annotation.id !== mode.selectedAnnotationId);
+            mode.selectedAnnotationId = mode.annotations[0]?.id || '';
+            recordAnnotationHistory(`删除 ${removed?.label || '标注'}`);
+            renderAnnotationStudio();
+        }
+
+        function updateSelectedAnnotationField(sourceElement, explicitValue) {
+            const mode = getActiveAnnotationMode();
+            const selected = getSelectedAnnotation(mode);
+            const field = sourceElement.dataset.annotationField;
+            if (!selected || !field) return;
+            const value = explicitValue ?? sourceElement.dataset.value ?? sourceElement.value;
+            selected.attributes = { ...selected.attributes, [field]: value };
+            if (field === 'category' || field === 'label' || field === 'fieldType' || field === 'event') {
+                selected.label = value;
+                const label = mode.labels.find(item => item.label === value);
+                if (label) selected.color = label.color;
+            }
+            recordAnnotationHistory(`更新 ${field}：${value}`);
+            renderAnnotationStudio();
+        }
+
+        function navigateAnnotationAsset(direction) {
+            const mode = getActiveAnnotationMode();
+            const total = mode.totalAssets || mode.progress.total || 100;
+            mode.assetIndex = Math.min(total, Math.max(1, (mode.assetIndex || mode.progress.current || 1) + direction));
+            if (mode.id === 'medical-imaging') {
+                mode.assetTitle = `CT-2025-001 · 第 ${mode.assetIndex} / ${total} 层`;
+                const slice = mode.context.find(item => item.field === 'slice');
+                if (slice) slice.value = `CT-2025-001 · ${mode.assetIndex}/${total}`;
+            } else if (mode.id === 'video') {
+                mode.assetTitle = `VID-2026-073 · 第 ${mode.assetIndex} 帧`;
+            }
+            recordAnnotationHistory(direction > 0 ? '切换到下一张/帧' : '切换到上一张/帧');
+            renderAnnotationStudio();
+        }
+
+        function undoAnnotationChange() {
+            const removed = annotationStudioState.history.shift();
+            renderAnnotationHistory();
+            showActionToast('撤销记录', removed ? '已撤销最近一条本地操作记录。' : '当前没有可撤销记录。');
+        }
+
+        function resetAnnotationMode() {
+            const modeId = annotationStudioState.activeMode;
+            const snapshot = JSON.parse(JSON.stringify(annotationModeInitialSnapshots[modeId]));
+            Object.keys(annotationModeRegistry[modeId]).forEach(key => delete annotationModeRegistry[modeId][key]);
+            Object.assign(annotationModeRegistry[modeId], snapshot);
+            recordAnnotationHistory(`重置 ${snapshot.label} 任务`);
+            renderAnnotationStudio();
+        }
+
+        function saveAnnotationDraft() {
+            const mode = getActiveAnnotationMode();
+            recordAnnotationHistory(`保存草稿：${mode.label}`);
+            renderAnnotationHistory();
+            showActionToast('草稿已保存', `${mode.label} 当前状态已保存在本地会话。`);
+        }
+
+        function skipAnnotationTask() {
+            const mode = getActiveAnnotationMode();
+            recordAnnotationHistory(`跳过样本：${mode.assetTitle}`);
+            renderAnnotationHistory();
+            showActionToast('样本已标记跳过', '生产版本应要求选择跳过原因并写入队列。');
+        }
+
+        function submitAnnotationTask() {
+            const warnings = validateAnnotationMode().filter(check => check.status === 'warning');
+            if (warnings.length) {
+                showActionToast('提交前请修正', warnings.map(check => check.text).join(' '));
+                renderAnnotationQualityChecks();
+                return;
+            }
+            const mode = getActiveAnnotationMode();
+            recordAnnotationHistory(`提交复核：${mode.label}`);
+            renderAnnotationHistory();
+            openActionPanel({
+                kicker: '标注工作台',
+                title: '提交复核',
+                body: [
+                    `${mode.label} 已通过本地质检，准备进入复核队列。`,
+                    `导出结构：${mode.standard}。`,
+                    '后端接入后，此操作应保存标注、质检结果、操作历史和导出载荷。'
+                ]
+            });
+        }
+
+        function handleAnnotationStudioAction(action, sourceElement) {
+            if (action === 'annotation-set-mode') {
+                setAnnotationMode(sourceElement.dataset.mode);
+                return true;
+            }
+            if (action === 'annotation-select-tool' || action === 'annotation-review-ai' || action === 'annotation-adjust-boundary' || action === 'annotation-erase-boundary' || action === 'annotation-measure' || action === 'annotation-zoom') {
+                selectAnnotationTool(sourceElement);
+                return true;
+            }
+            if (action === 'annotation-create-sample') {
+                createAnnotationSample();
+                return true;
+            }
+            if (action === 'annotation-select-annotation') {
+                selectAnnotationById(sourceElement.dataset.annotationId);
+                return true;
+            }
+            if (action === 'annotation-delete-annotation') {
+                deleteSelectedAnnotation();
+                return true;
+            }
+            if (action === 'annotation-update-field') {
+                updateSelectedAnnotationField(sourceElement);
+                return true;
+            }
+            if (action === 'annotation-prev-asset' || action === 'annotation-prev-slice') {
+                navigateAnnotationAsset(-1);
+                return true;
+            }
+            if (action === 'annotation-next-asset' || action === 'annotation-next-slice') {
+                navigateAnnotationAsset(1);
+                return true;
+            }
+            if (action === 'annotation-undo') {
+                undoAnnotationChange();
+                return true;
+            }
+            if (action === 'annotation-reset') {
+                resetAnnotationMode();
+                return true;
+            }
+            if (action === 'annotation-export-preview') {
+                renderAnnotationExportPreview();
+                showActionToast('导出预览已刷新', `${getActiveAnnotationMode().exportName} 载荷已更新。`);
+                return true;
+            }
+            if (action === 'annotation-save-draft') {
+                saveAnnotationDraft();
+                return true;
+            }
+            if (action === 'annotation-skip-task') {
+                skipAnnotationTask();
+                return true;
+            }
+            if (action === 'annotation-submit-task') {
+                submitAnnotationTask();
+                return true;
+            }
+            return false;
+        }
+
         function syncThemeToggleState() {
             themeToggle.setAttribute('aria-pressed', document.documentElement.classList.contains('dark') ? 'true' : 'false');
         }
@@ -9687,6 +12131,7 @@
                 button.addEventListener('click', event => {
                     event.preventDefault();
                     event.stopPropagation();
+                    event.stopImmediatePropagation();
                     handleAction(button.getAttribute('data-action'), button);
                 });
             });
@@ -9904,6 +12349,10 @@
 
         function handleAction(action, sourceElement) {
             const config = actionRegistry[action];
+            if (action?.startsWith('annotation-') && handleAnnotationStudioAction(action, sourceElement)) {
+                return;
+            }
+
             if (!config) {
                 const label = sourceElement.textContent.trim() || sourceElement.getAttribute('aria-label') || '该操作';
                 console.warn(`Unregistered action: ${action || label}`);
@@ -10045,26 +12494,66 @@
         syncThemeToggleState();
 
         // 导航切换
-        const sidebarItems = document.querySelectorAll('.sidebar-item');
+        const sidebarItems = document.querySelectorAll('.sidebar-item[data-section]');
         const sections = document.querySelectorAll('.section');
 
+        function isValidSectionRoute(targetSection) {
+            return Boolean(
+                targetSection &&
+                document.getElementById(`${targetSection}-section`) &&
+                document.querySelector(`.sidebar-item[data-section="${targetSection}"]`)
+            );
+        }
+
+        function normalizeSectionRoute(targetSection) {
+            return isValidSectionRoute(targetSection) ? targetSection : 'dashboard';
+        }
+
+        function getSectionRouteFromHash() {
+            const rawHash = window.location.hash.replace(/^#/, '').trim();
+            let decodedHash = rawHash;
+
+            try {
+                decodedHash = decodeURIComponent(rawHash);
+            } catch (error) {
+                decodedHash = rawHash;
+            }
+
+            return normalizeSectionRoute(decodedHash || 'dashboard');
+        }
+
         function showSection(targetSection) {
-            const targetItem = document.querySelector(`.sidebar-item[data-section="${targetSection}"]`);
+            const normalizedSection = normalizeSectionRoute(targetSection);
+            const targetItem = document.querySelector(`.sidebar-item[data-section="${normalizedSection}"]`);
             if (!targetItem) return;
 
             sidebarItems.forEach(navItem => navItem.classList.remove('active'));
             targetItem.classList.add('active');
 
             sections.forEach(section => {
-                const isTarget = section.id === `${targetSection}-section`;
+                const isTarget = section.id === `${normalizedSection}-section`;
                 section.classList.toggle('hidden', !isTarget);
                 section.classList.toggle('active', isTarget);
             });
+
+            return normalizedSection;
         }
 
         function navigateToSection(targetSection) {
-            showSection(targetSection);
-            history.replaceState(null, '', `#${targetSection}`);
+            const normalizedSection = showSection(targetSection);
+            if (!normalizedSection) return;
+
+            if (window.location.hash !== `#${normalizedSection}`) {
+                history.replaceState(null, '', `#${normalizedSection}`);
+            }
+        }
+
+        function syncSectionFromHash() {
+            const normalizedSection = showSection(getSectionRouteFromHash());
+
+            if (normalizedSection && window.location.hash !== `#${normalizedSection}`) {
+                history.replaceState(null, '', `#${normalizedSection}`);
+            }
         }
 
         function navigateToSectionTab(targetSection, targetTab) {
@@ -10098,19 +12587,15 @@
             });
         });
 
-        const initialSection = window.location.hash.replace('#', '') || 'dashboard';
-        showSection(initialSection);
+        window.addEventListener('hashchange', syncSectionFromHash);
+        syncSectionFromHash();
         renderMarketplaceTasks();
         assignExplicitControlActions();
         assignResponsiveTableClasses();
         assignGlobalDetailClasses();
         assignControlDesignClasses();
-        renderAnnotationContextStrip();
-        renderAnnotationQuickNotes();
-        bindAnnotationActions();
+        renderAnnotationStudio();
         bindGlobalActionControls();
-        renderAnnotationMeasurements();
-        renderAnnotationQualityChecks();
 
         // 标签页切换
         const tabs = document.querySelectorAll('.tab');
@@ -10176,6 +12661,10 @@
             if (!field || field.disabled || field.type === 'hidden') return;
             if (field.id === 'model-upload-input') {
                 handleModelUploadSelection(event);
+                return;
+            }
+            if (field.closest('#annotation-section') && field.dataset.annotationField) {
+                updateSelectedAnnotationField(field);
                 return;
             }
 
