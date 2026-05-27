@@ -1,15 +1,21 @@
 # Synthetic Data — Synthesis & Plan
 
-Six parallel research streams have completed. Reports live in `research/`. This document pulls the cross-cutting findings into a sequenced plan we can act on.
+Nine parallel research streams have completed. Reports 1–6 are the original 2026-Q1 foundation; 7–9 (added 2026-05-27) extend them into the frontier, the operational science, and the physics+hybrid toolkit. Reports live in `research/`. This document pulls the cross-cutting findings into a sequenced plan we can act on.
 
 ## Reports
 
+**Foundation (original 6):**
 1. [Medical-imaging diffusion landscape (2024–2026)](research/01-medical-diffusion-landscape.md)
 2. [Bootstrap without in-house data + public dataset inventory](research/02-bootstrap-without-data.md)
 3. [3D volumetric synthesis for CT/MRI](research/03-volumetric-3d-synthesis.md)
 4. [Evaluation methodology for synthetic medical](research/04-evaluation-methodology.md)
 5. [Regulatory + privacy implications](research/05-regulatory-privacy.md)
 6. [Backend integration audit (our schema)](research/06-backend-integration-audit.md)
+
+**Frontier & operations (added 2026-05-27):**
+7. [Frontier generation methods 2025–2026 (DiT, flow matching, video, joint generation)](research/07-frontier-generation-methods-2025-2026.md)
+8. [Quality engineering (counterfactuals, memorization, mixture ratios, gate architecture)](research/08-quality-engineering.md)
+9. [Physics-grounded and hybrid pipelines (phantoms, differentiable rendering, China stack)](research/09-physics-grounded-and-hybrid-pipelines.md)
 
 ---
 
