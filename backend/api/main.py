@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import logging
+import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +15,23 @@ from .embodied.routes import router as embodied_router
 
 logger = logging.getLogger(__name__)
 _db_startup_error: str | None = None
+
+
+_DEFAULT_DEV_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:5500",
+    "http://localhost:5500",
+]
+
+
+def _allowed_origins() -> list[str]:
+    """CORS origins, comma-separated via ALLOWED_ORIGINS env var; falls back to
+    the localhost dev set so the current developer workflow keeps working."""
+    raw = os.environ.get("ALLOWED_ORIGINS", "").strip()
+    if not raw:
+        return _DEFAULT_DEV_ORIGINS
+    return [o.strip() for o in raw.split(",") if o.strip()]
 
 
 @asynccontextmanager
@@ -41,12 +59,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:8000",
-        "http://localhost:8000",
-        "http://127.0.0.1:5500",
-        "http://localhost:5500",
-    ],
+    allow_origins=_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

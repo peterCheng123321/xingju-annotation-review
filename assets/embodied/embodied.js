@@ -39,6 +39,19 @@ function fmtTime(seconds) {
 function frameOf(seconds) { return Math.round(seconds * VIDEO_FPS); }
 function timeOfFrame(frame) { return frame / VIDEO_FPS; }
 
+// Shared guard for global keydown handlers: skip when focus is on a form
+// control or a button. SELECT matters for the playback-rate dropdown; the
+// button check stops Space from being preventDefault'd over native button
+// activation when a labeler is Tab-navigating.
+function shouldIgnoreHotkey(e) {
+    const t = e.target;
+    if (!t || !t.tagName) return false;
+    const tag = t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (typeof t.closest === 'function' && t.closest('button')) return true;
+    return false;
+}
+
 function syncPlayButton(forcePlaying = null) {
     const isPlaying = forcePlaying === null ? !video.paused : Boolean(forcePlaying);
     btnPlay.innerHTML = isPlaying
@@ -144,6 +157,13 @@ function updateTimeUI() {
 }
 
 function stepFrame(delta) {
+    // NLE convention (Premiere/DaVinci/Final Cut): frame-step pauses if playing.
+    // Without this, stepping while playing is futile — playback overruns the seek
+    // before the labeler can read the frame.
+    if (!video.paused) {
+        video.pause();
+        syncPlayButton(false);
+    }
     const f = frameOf(video.currentTime || 0) + delta;
     const target = Math.max(0, timeOfFrame(f));
     if (isFinite(video.duration)) {
@@ -338,7 +358,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', () => { scrubDragging = false; });
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (shouldIgnoreHotkey(e)) return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); }
     else if (e.key === ',') { e.preventDefault(); stepFrame(e.shiftKey ? -10 : -1); }
     else if (e.key === '.') { e.preventDefault(); stepFrame(e.shiftKey ? 10 : 1); }
@@ -535,7 +555,9 @@ function setActiveSkill(skillId) {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    if (shouldIgnoreHotkey(e)) return;
+    // Cmd/Ctrl+digit is a browser tab-switch on every major OS; don't hijack it.
+    if (e.metaKey || e.ctrlKey) return;
     // Use e.code so Shift+1 doesn't get reported as "!" on US keyboards.
     // e.code for "1" is always "Digit1" regardless of shift state.
     const m = /^Digit([1-9])$/.exec(e.code);
@@ -644,6 +666,11 @@ function renderLanes() {
     // are removed after.
     const touched = new Set();
 
+    // Hoist IoU computation out of the per-segment loop so renderLanes is
+    // O(N·M) instead of O(N²·M). edge-drag fires renderLanes per mousemove,
+    // so this matters under load.
+    const iouByIdForLanes = GOLD_SEGMENTS.length ? computeIouMatches() : null;
+
     state.segments.forEach(seg => {
         touched.add(seg.id);
         const skill = getSkillById(seg.skill_id);
@@ -709,9 +736,9 @@ function renderLanes() {
         // Hover tooltip: skill · range · duration · IoU (when gold is loaded)
         const titleEl = rect.querySelector('title');
         if (titleEl) {
-            const iouStr = GOLD_SEGMENTS.length
+            const iouStr = iouByIdForLanes
                 ? (() => {
-                    const m = computeIouMatches().get(seg.id);
+                    const m = iouByIdForLanes.get(seg.id);
                     return m && m.gold ? ` · IoU ${m.iou.toFixed(2)} vs gold` : '';
                   })()
                 : '';
@@ -1579,7 +1606,18 @@ console.log('embodied.js: segment list ready');
 
 const saveBtn = document.getElementById('save-btn');
 const EPISODE_ID = 'demo_episode';
-const API_BASE = 'http://127.0.0.1:8001';
+// Resolution order so non-localhost deploys aren't blocked by a hardcoded URL:
+//   1. <meta name="embodied-api-base" content="https://...">  (set per environment)
+//   2. window.EMBODIED_API_BASE                                (runtime injection)
+//   3. http://127.0.0.1:8001                                   (default dev backend)
+const API_BASE = (() => {
+    const meta = document.querySelector('meta[name="embodied-api-base"]');
+    if (meta && meta.content) return meta.content.replace(/\/+$/, '');
+    if (typeof window !== 'undefined' && window.EMBODIED_API_BASE) {
+        return String(window.EMBODIED_API_BASE).replace(/\/+$/, '');
+    }
+    return 'http://127.0.0.1:8001';
+})();
 
 // In-flight guard so a manual click during a pending auto-save (or vice-versa)
 // doesn't fire two concurrent POSTs and let the wrong one win.
@@ -1591,6 +1629,15 @@ async function saveAll({ auto = false } = {}) {
         // save will land what we have. If manual fires during auto, also skip
         // and let auto finish (manual will re-schedule via setDirty if state
         // hasn't been cleaned yet).
+        return;
+    }
+    // Don't persist while a segment is mid-creation (S/I pressed, no O/S yet).
+    // Auto-save defers via scheduleAutoSave; manual must mirror that or the
+    // in-progress mark is silently dropped from the saved payload.
+    if (state.pendingStart !== null) {
+        if (!auto) {
+            showToast('片段未关闭 — 按 O 或 S 标记结束后再保存', 'info');
+        }
         return;
     }
     saveInFlight = true;
@@ -1669,9 +1716,9 @@ async function loadExisting() {
 }
 
 // ⌘S / Ctrl+S — natural save shortcut. preventDefault stops the browser
-// Save-Page dialog from intercepting.
+// Save-Page dialog from intercepting. Save should work from any focus
+// context (button, text input is rare here), so don't gate on shouldIgnoreHotkey.
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
         saveAll();
@@ -1812,7 +1859,7 @@ function undo() {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (shouldIgnoreHotkey(e)) return;
     // ? toggles overlay. Note: Shift+/ produces "?" on US keyboards.
     if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
