@@ -339,21 +339,52 @@
     const mount = $('#seglist');
     if (!mount) return;
     if (!segments.length) {
-      mount.innerHTML = '<div class="seg-empty">按 I 设入点、O 设出点（或 1-4 切技能）以新建分段</div>';
+      mount.innerHTML = '<div class="seg-empty">按 I 设入点、O 设出点新建分段，然后点选每段的标签为其打标</div>';
       return;
     }
     mount.innerHTML = segments.map((s) => {
       const dur = ((s.end - s.start) / FPS).toFixed(1);
+      // Each segment carries clickable label chips — click one to set/change THIS
+      // segment's label (skill). The active label is highlighted.
+      const chips = SKILLS.map((sk) =>
+        `<button type="button" class="seg-chip ${sk.id === s.skill_id ? 'on' : ''}" data-seg="${s.id}" data-skill="${sk.id}" style="--c:${sk.color}" title="标注为 ${esc(sk.name)}">${esc(sk.name)}</button>`
+      ).join('');
       return `<div class="seg-row" data-id="${s.id}">
         <div class="bar" style="background:${s.color}"></div>
-        <div><div class="nm">${s.name}</div><div class="rg">帧 ${String(s.start).padStart(3, '0')} – ${String(s.end).padStart(3, '0')}</div></div>
+        <div>
+          <div class="nm">${esc(s.name)}</div>
+          <div class="rg">帧 ${String(s.start).padStart(3, '0')} – ${String(s.end).padStart(3, '0')}</div>
+          <div class="seg-chips">${chips}</div>
+        </div>
         <div class="dur">${dur}s<small>${s.end - s.start} 帧</small></div>
       </div>`;
     }).join('');
+    // Click a label chip -> (re)label THIS segment. stopPropagation so it does not
+    // also trigger the row's seek.
+    $$('#seglist .seg-chip').forEach((c) => c.addEventListener('click', (e) => {
+      e.stopPropagation();
+      relabelSegment(c.dataset.seg, c.dataset.skill);
+    }));
+    // Clicking the row body still seeks to the segment.
     $$('#seglist .seg-row').forEach((r) => r.addEventListener('click', () => {
       const s = segments.find((x) => x.id === r.dataset.id);
-      seek(s.start + 1);
+      if (s) seek(s.start + 1);
     }));
+  }
+
+  // Assign / change the label (skill) of a specific segment — per-segment labeling.
+  // Updates skill_id (carried verbatim into the save payload via annoCollectLabels)
+  // plus the display name/color, then re-renders the timeline + list so the new
+  // label shows everywhere immediately.
+  function relabelSegment(segId, skillId) {
+    const s = segments.find((x) => x.id === segId);
+    if (!s || !SKILLS.some((k) => k.id === skillId)) return;
+    const sk = skillById(skillId);
+    s.skill_id = sk.id; s.name = sk.name; s.color = sk.color;
+    renderTimeline();
+    renderSegList();
+    render();
+    flashSave(`已标注分段 · ${sk.name}`);
   }
 
   /* ----------------------------- frame render ------------------------------ */

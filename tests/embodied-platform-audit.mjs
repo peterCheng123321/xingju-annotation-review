@@ -492,6 +492,15 @@ assert.match(anno, /player\.frameMode && player\.media[\s\S]*?real-frame-img[\s\
 assert.match(anno, /real-frame-img/, 'index/engine should reference the frame-image element');
 assert.match(html, /id="real-frame-img"/, 'the stage must contain the frame-sequence <img> element');
 
+// (9) PER-SEGMENT LABELING: every segment can be (re)labeled individually — each
+// segment row renders clickable label chips, and clicking one reassigns THAT
+// segment's skill label (carried into the save payload). Pins the capability the
+// demo needs ("add a label on each segment").
+assert.match(anno, /function relabelSegment/, 'each segment must be individually (re)labelable via relabelSegment');
+assert.match(anno, /class="seg-chip[\s\S]*?data-seg="\$\{s\.id\}"[\s\S]*?data-skill/, 'segment rows must render per-segment clickable label chips');
+assert.match(anno, /relabelSegment\(c\.dataset\.seg, c\.dataset\.skill\)/, 'clicking a label chip must relabel that specific segment');
+assert.match(anno, /s\.skill_id = sk\.id;\s*s\.name = sk\.name;\s*s\.color = sk\.color/, 'relabelSegment must update skill_id (save payload) + display name/color');
+
 // ---------------------------------------------------------------------------
 // §10  Code-review findings #1–#6 (annotation viewer correctness). These pin the
 // fixed BEHAVIOR so a regression to the old "save fails but advances/wipes/toasts
