@@ -2063,3 +2063,251 @@ def test_annotation_label_out_of_episode_bounds_is_rejected_422(tmp_path, monkey
         },
     )
     assert in_bounds.status_code == 200, in_bounds.text
+
+
+def _no_raise_client(tmp_path, monkeypatch) -> TestClient:
+    """Same wiring as ``_client`` but with ``raise_server_exceptions=False`` so an
+    unhandled 500 surfaces as a 500 *response* the test can assert on, instead of
+    re-raising inside the test process. Used by the 500-guard tests below."""
+    monkeypatch.setenv("XINGJU_EMBODIED_PLATFORM_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("XINGJU_EMBODIED_PLATFORM_AUTH_SECRET", "pytest-embodied-platform-secret")
+    monkeypatch.setenv("XINGJU_EMBODIED_PLATFORM_LOGIN_PASSCODE", LOGIN_PASSCODE)
+    from api.embodied_platform.routes import register_validation_handlers, router
+
+    app = FastAPI()
+    app.include_router(router)
+    register_validation_handlers(app)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _write_lerobot_root(root: Path, info: dict, episodes_jsonl: str) -> None:
+    """Materialize a minimal LeRobot v2 root (meta/info.json + episodes.jsonl)."""
+    import json
+
+    meta = root / "meta"
+    meta.mkdir(parents=True)
+    (meta / "info.json").write_text(json.dumps(info))
+    (meta / "episodes.jsonl").write_text(episodes_jsonl)
+
+
+# --- Item 1 (HIGH): episode identity must be DATASET-SCOPED, not global -------
+
+def test_same_episode_id_in_two_datasets_is_independently_annotatable(tmp_path, monkeypatch):
+    """Two distinct LeRobot datasets may each legitimately hold 'episode_000000'.
+    Annotating beta + 'episode_000000' must resolve the episode WITHIN beta (200),
+    not bind to alpha's identically-named episode and 422 as 'not part of beta'.
+
+    Repro for the HIGH fix: before the dataset-scoping fix, _require_episode_in_dataset
+    used a GLOBAL first-match on episode_id, so a second imported dataset's episodes
+    were unannotatable. After the fix both datasets are independent."""
+    client = _client(tmp_path, monkeypatch)
+
+    # Import the SAME fixture content from two distinct paths, as two datasets.
+    alpha_root = tmp_path / "alpha_lerobot"
+    beta_root = tmp_path / "beta_lerobot"
+    info = {"codebase_version": "v2.0", "robot_type": "so100", "fps": 30}
+    rows = '{"episode_index": 0, "length": 120}\n'
+    _write_lerobot_root(alpha_root, info, rows)
+    _write_lerobot_root(beta_root, info, rows)
+
+    for name, root in (("alpha", alpha_root), ("beta", beta_root)):
+        imported = client.post(
+            "/api/embodied-platform/imports",
+            headers=_admin_headers(),
+            json={"source_uri": root.as_uri(), "dataset_name": name, "format": "lerobot"},
+        )
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["status"] == "succeeded", imported.text
+
+    datasets = {d["name"]: d for d in client.get("/api/embodied-platform/datasets").json()}
+    assert "alpha" in datasets and "beta" in datasets
+    # Each dataset materialized its OWN episode_000000.
+    episodes = client.get("/api/embodied-platform/episodes").json()
+    assert len([e for e in episodes if e["episode_id"] == "episode_000000"]) == 2
+
+    # Annotating beta's episode_000000 must succeed (was 422 before the fix).
+    beta = client.post(
+        "/api/embodied-platform/annotation-tasks",
+        headers=_annotator_headers(),
+        json={
+            "dataset_id": "beta",
+            "episode_id": "episode_000000",
+            "task_type": "trajectory_segment",
+            "assignee": "labeler-a",
+            "labels": [{"start_frame": 0, "end_frame": 60, "skill_id": "grasp"}],
+        },
+    )
+    assert beta.status_code == 200, beta.text
+
+    # alpha stays independently annotatable too.
+    alpha = client.post(
+        "/api/embodied-platform/annotation-tasks",
+        headers=_annotator_headers(),
+        json={
+            "dataset_id": "alpha",
+            "episode_id": "episode_000000",
+            "task_type": "trajectory_segment",
+            "assignee": "labeler-a",
+            "labels": [{"start_frame": 0, "end_frame": 60, "skill_id": "grasp"}],
+        },
+    )
+    assert alpha.status_code == 200, alpha.text
+
+    # Each annotation bound to the episode of the dataset it named — independent.
+    tasks = client.get("/api/embodied-platform/annotation-tasks").json()
+    assert {t["dataset_id"] for t in tasks} == {datasets["alpha"]["id"], datasets["beta"]["id"]} \
+        or {"alpha", "beta"}.issubset({t["dataset_id"] for t in tasks})
+    assert len(tasks) == 2
+
+
+def test_create_episode_allows_same_episode_id_across_datasets(tmp_path, monkeypatch):
+    """The episode_id uniqueness check must be scoped to the TARGET dataset: two
+    datasets may each legitimately hold 'episode_000000'. Before the fix the check
+    was global, so the second dataset's episode creation 409'd."""
+    client = _client(tmp_path, monkeypatch)
+    alpha = _create_dataset(client, "alpha-ds")
+    beta = _create_dataset(client, "beta-ds")
+
+    first = _create_episode(client, alpha["id"], "episode_000000")
+    second = client.post(
+        "/api/embodied-platform/episodes",
+        headers=_admin_headers(),
+        json={"dataset_id": beta["id"], "episode_id": "episode_000000", "frame_count": 120},
+    )
+    assert second.status_code == 200, second.text
+    # Each persisted under its own canonical dataset id.
+    assert first["dataset_id"] == alpha["id"]
+    assert second.json()["dataset_id"] == beta["id"]
+
+    # A genuine duplicate WITHIN the same dataset is still rejected.
+    dup = client.post(
+        "/api/embodied-platform/episodes",
+        headers=_admin_headers(),
+        json={"dataset_id": alpha["id"], "episode_id": "episode_000000", "frame_count": 120},
+    )
+    assert dup.status_code == 409, dup.text
+
+
+def test_annotation_still_rejects_episode_id_absent_from_resolved_dataset(tmp_path, monkeypatch):
+    """Dataset-scoping must NOT weaken the cross-dataset guard: an episode_id that
+    exists only in another dataset is still 'not part of' the named dataset (422),
+    even though a global match exists. Guards Rule 9 — the scoping fix must keep
+    rejecting genuinely cross-dataset references."""
+    client = _client(tmp_path, monkeypatch)
+    alpha = _create_dataset(client, "alpha-ds")
+    _create_dataset(client, "beta-ds")
+    _create_episode(client, alpha["id"], "alpha-only-ep")
+
+    rejected = client.post(
+        "/api/embodied-platform/annotation-tasks",
+        headers=_annotator_headers(),
+        json={
+            "dataset_id": "beta-ds",  # episode lives in alpha, not beta
+            "episode_id": "alpha-only-ep",
+            "task_type": "trajectory_segment",
+            "assignee": "labeler-a",
+            "labels": [{"start_frame": 0, "end_frame": 10, "skill_id": "grasp"}],
+        },
+    )
+    assert rejected.status_code == 422, rejected.text
+
+
+# --- Items 2-4: hardening — corrupt/edge inputs must never 500 ----------------
+
+def test_import_with_non_finite_fps_is_failed_job_not_500(tmp_path, monkeypatch):
+    """Item 2: meta/info.json fps = Infinity (json.load accepts bare Infinity)
+    must record a FAILED import job, never a 500 from int(inf) raising
+    OverflowError outside create_import's IngestError catch."""
+    client = _no_raise_client(tmp_path, monkeypatch)
+    root = tmp_path / "inf_fps_lerobot"
+    # json.dumps won't emit Infinity by default; write the raw token directly.
+    meta = root / "meta"
+    meta.mkdir(parents=True)
+    (meta / "info.json").write_text('{"robot_type": "so100", "fps": Infinity}')
+    (meta / "episodes.jsonl").write_text('{"episode_index": 0, "length": 120}\n')
+
+    response = client.post(
+        "/api/embodied-platform/imports",
+        headers=_admin_headers(),
+        json={"source_uri": root.as_uri(), "dataset_name": "inf-fps", "format": "lerobot"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "failed", response.text
+    # No partial dataset materialized from the failed parse.
+    assert all(d["name"] != "inf-fps" for d in client.get("/api/embodied-platform/datasets").json())
+
+
+def test_import_with_nan_fps_is_failed_job_not_500(tmp_path, monkeypatch):
+    """Item 2 sibling: fps = NaN must also fail cleanly (int(nan) -> ValueError)."""
+    client = _no_raise_client(tmp_path, monkeypatch)
+    root = tmp_path / "nan_fps_lerobot"
+    meta = root / "meta"
+    meta.mkdir(parents=True)
+    (meta / "info.json").write_text('{"robot_type": "so100", "fps": NaN}')
+    (meta / "episodes.jsonl").write_text('{"episode_index": 0, "length": 120}\n')
+
+    response = client.post(
+        "/api/embodied-platform/imports",
+        headers=_admin_headers(),
+        json={"source_uri": root.as_uri(), "dataset_name": "nan-fps", "format": "lerobot"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "failed", response.text
+
+
+def test_import_with_nul_byte_in_source_uri_is_not_500(tmp_path, monkeypatch):
+    """Item 3: a NUL byte in source_uri must not 500. Path(...).resolve() raises
+    ValueError('embedded null byte'), which was outside _resolve_local_root's
+    except clause. After the fix it is a clean FAILED job (never a 500)."""
+    client = _no_raise_client(tmp_path, monkeypatch)
+    response = client.post(
+        "/api/embodied-platform/imports",
+        headers=_admin_headers(),
+        json={"source_uri": "/tmp/lerobot\x00root", "dataset_name": "nul-ds", "format": "lerobot"},
+    )
+    assert response.status_code != 500, response.text
+    # Convention: a parse failure is a persisted FAILED job (200), not a crash.
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "failed", response.text
+
+
+def test_patch_settings_with_explicit_null_field_is_422_not_500(tmp_path, monkeypatch):
+    """Item 4: PATCH /system/settings with an explicit null on a non-nullable
+    setting must be a clean 422, not a 500 from SystemSettings.model_validate
+    choking on a None merged into a required field."""
+    client = _no_raise_client(tmp_path, monkeypatch)
+    response = client.patch(
+        "/api/embodied-platform/system/settings",
+        headers=_admin_headers(),
+        json={"retention_days": None},
+    )
+    assert response.status_code == 422, response.text
+
+    # A null on the bool / str fields is likewise a 422, never a 500.
+    for field in ("offline_mode", "active_robot_fleet", "approval_required_for_edge"):
+        resp = client.patch(
+            "/api/embodied-platform/system/settings",
+            headers=_admin_headers(),
+            json={field: None},
+        )
+        assert resp.status_code == 422, (field, resp.text)
+
+
+def test_patch_settings_partial_merge_still_works_after_null_guard(tmp_path, monkeypatch):
+    """The null guard must not break the legitimate partial-merge path: a single
+    provided non-null field updates only that field and 200s (omitted fields keep
+    their current value)."""
+    client = _client(tmp_path, monkeypatch)
+    before = client.get("/api/embodied-platform/system/settings").json()
+
+    response = client.patch(
+        "/api/embodied-platform/system/settings",
+        headers=_admin_headers(),
+        json={"retention_days": 45},
+    )
+    assert response.status_code == 200, response.text
+    merged = response.json()
+    assert merged["retention_days"] == 45
+    # Omitted fields kept their prior value (PATCH semantics).
+    assert merged["active_robot_fleet"] == before["active_robot_fleet"]
+    assert merged["offline_mode"] == before["offline_mode"]

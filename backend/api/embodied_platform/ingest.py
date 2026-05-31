@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import math
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -96,9 +97,11 @@ def _resolve_local_root(source_uri: str) -> Path:
 
     try:
         resolved = Path(candidate).resolve(strict=True)
-    except (FileNotFoundError, RuntimeError, OSError) as exc:
+    except (FileNotFoundError, RuntimeError, OSError, ValueError) as exc:
         # strict=True raises FileNotFoundError for a missing target; RuntimeError
-        # guards against symlink loops. Both become a clean, catchable IngestError.
+        # guards against symlink loops; ValueError covers an embedded NUL byte in
+        # the path ('embedded null byte'). All become a clean, catchable
+        # IngestError so the import job fails instead of surfacing a 500.
         raise IngestError(f"dataset root not found: {candidate}") from exc
 
     if not resolved.is_dir():
@@ -242,6 +245,12 @@ def parse_lerobot_root(source_uri: str, *, max_episodes: int = DEFAULT_MAX_EPISO
     fps = info.get("fps")
     if fps is not None and (isinstance(fps, bool) or not isinstance(fps, (int, float))):
         raise IngestError("meta/info.json fps must be a number")
+    # json.load accepts bare NaN/Infinity tokens by default; reject them here so
+    # int(fps) below cannot raise ValueError/OverflowError outside the caller's
+    # IngestError catch (which would surface as a 500). A non-finite fps is a
+    # clean, catchable parse failure.
+    if isinstance(fps, float) and not math.isfinite(fps):
+        raise IngestError("meta/info.json fps must be finite")
 
     robot_type = info.get("robot_type")
     if robot_type is not None and not isinstance(robot_type, str):
