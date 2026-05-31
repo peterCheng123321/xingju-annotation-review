@@ -11,8 +11,10 @@
      episode), falling back to the demo episode list when the collection is empty.
    • Selecting a queue item updates the topbar crumb + stage label (escaped).
    • The inspector 通过 button keeps its static `data-action="save-annotation"`
-     (the shell's delegated handler calls runAction); the Enter key dispatches the
-     same save and advances. window.toast / window.flashSave are the shared shell.
+     (for RBAC-disable only); its click is bound here and stops propagation so the
+     shell's delegated handler does NOT double-save — passAndAdvance is the single
+     save owner. The Enter key dispatches the same save and advances only when the
+     save lands. window.toast / window.flashSave are the shared shell.
    ============================================================================= */
 (function initAnnotationEngine() {
   'use strict';
@@ -120,8 +122,15 @@
     const list = $('#q-list');
     if (!list) return;
     const queue = buildQueue();
-    // Keep selection valid against the current queue.
-    if (!queue.some((q) => q.id === player.sel) && queue.length) player.sel = queue[0].id;
+    // Keep selection valid against the current queue. When the selected episode
+    // vanished, the NEW selection needs its own mode/TOTAL applied (else its TOTAL
+    // would keep the prior episode's frame count). Only on an actual sel change —
+    // applyEpisodeMode resets video currentTime, so calling it every annoSync would
+    // interrupt playback.
+    if (!queue.some((q) => q.id === player.sel) && queue.length) {
+      player.sel = queue[0].id;
+      applyEpisodeMode(player.sel);
+    }
     const count = $('#q-count');
     if (count) count.textContent = String(queue.length);
     const items = queue.filter((q) => (player.filter === 'all' ? true : q.status === player.filter));
@@ -153,14 +162,11 @@
     segments = [];
     player.markIn = null;
     segSeq = 0;
-    const media = mediaById(epId);
     // Always pause + reset whatever was driving playback before switching so a
     // running synthetic timer or a playing <video> never bleeds into the next
     // episode (Req 6: clean media↔synthetic and media↔media resets).
     setPlaying(false);
-    player.media = media;
-    if (media) enterMediaMode(media);
-    else enterSyntheticMode(epId);
+    applyEpisodeMode(epId);
     recomputeBoundaries();
     renderTimeline();
     renderSegList();
@@ -170,18 +176,37 @@
     flashSave('已切换片段');
   }
 
-  // SYNTHETIC MODE — the original demo: TOTAL/FPS defaults, synthetic overlays
-  // visible, warehouse-pick crumb/res line restored (so switching BACK from a
-  // media episode never leaves stale media text behind).
-  function enterSyntheticMode(epId) {
-    TOTAL = SYN_TOTAL; FPS = SYN_FPS;
+  // Resolve the right playback mode for an episode and apply it. A media episode
+  // (in the manifest) enters MEDIA MODE; everything else enters SYNTHETIC MODE with
+  // the episode's REAL per-row frame count (from buildQueue, derived from
+  // ep.frame_count) so the synthetic TOTAL never exceeds the backend frame_count
+  // (which would let an authored end_frame trip a 422). Resets the save-form status
+  // select to its default so it never bleeds across episodes (Fix #5).
+  function applyEpisodeMode(epId) {
+    const media = mediaById(epId);
+    player.media = media;
+    if (media) enterMediaMode(media);
+    else {
+      const row = buildQueue().find((q) => q.id === epId);
+      enterSyntheticMode(epId, row ? row.frames : SYN_TOTAL);
+    }
+    const st = document.getElementById('annotation-status'); if (st) st.value = 'review';
+  }
+
+  // SYNTHETIC MODE — the original demo: synthetic overlays visible, warehouse-pick
+  // crumb/res line restored (so switching BACK from a media episode never leaves
+  // stale media text behind). TOTAL is the episode's real frame count (passed in
+  // from applyEpisodeMode) so an authored segment can never exceed it; FPS keeps
+  // the synthetic default.
+  function enterSyntheticMode(epId, frames) {
+    TOTAL = Number(frames) || SYN_TOTAL; FPS = SYN_FPS;
     const vid = $('#real-frame'); if (vid) { try { vid.pause(); } catch (_) {} vid.removeAttribute('src'); vid.load && vid.load(); vid.style.display = 'none'; }
     const fi = $('#frameimg'); if (fi) fi.style.display = '';
     const bbox = $('#bbox'); if (bbox) bbox.style.display = $('.vchip[data-layer="bbox"]') && $('.vchip[data-layer="bbox"]').classList.contains('on') ? '' : 'none';
     const grip = $('#grip'); if (grip) grip.style.display = $('.vchip[data-layer="grip"]') && $('.vchip[data-layer="grip"]').classList.contains('on') ? '' : 'none';
     const grain = $('.grain'); if (grain) grain.style.display = '';
     const stageEp = $('#stage-ep'); if (stageEp) stageEp.textContent = epId;
-    const res = $('.stage-top .res'); if (res) res.textContent = 'RGB · 640×480 · 30fps · 240f';
+    const res = $('.stage-top .res'); if (res) res.textContent = `RGB · 640×480 · 30fps · ${TOTAL}f`;
     const annoDs = $('#annotation-dataset'); if (annoDs) annoDs.value = 'warehouse-pick-v1';
     const annoEp = $('#annotation-episode'); if (annoEp) annoEp.value = epId;
     const tot = $('.tl-read .tot'); if (tot) tot.textContent = '/' + TOTAL;
@@ -421,6 +446,10 @@
     const start = Math.min(player.markIn, cur);
     const end = Math.max(player.markIn, cur);
     if (start >= end) { toast('入点与出点不能相同，分段无效', true); return; }
+    // Reject a segment that overlaps any existing one (duplicate/overlapping spans
+    // would author conflicting trajectory labels). Half-open overlap test:
+    // [start,end) intersects [s.start,s.end) iff start < s.end && end > s.start.
+    if (segments.some((s) => start < s.end && end > s.start)) { toast('与已有分段重叠，请调整入/出点', true); return; }
     const sk = skillById(player.activeSkill);
     segments.push({ id: `s${++segSeq}`, name: sk.name, color: sk.color, skill_id: player.activeSkill, start, end });
     player.markIn = null;
@@ -503,18 +532,20 @@
   }
 
   /* save / toast live in embodied-platform.js (shared shell). The 通过 button
-     keeps its static data-action="save-annotation" so the shell's delegated
-     handler is the single save owner — we do NOT bind a second save on its
-     click. Enter dispatches the SAME save (+ advances) so both paths agree. */
+     keeps its static data-action="save-annotation" so syncWriteControls can RBAC-
+     disable it, but its click is now bound directly here (stopPropagation suppresses
+     the shell's bubble-phase delegated handler) — so passAndAdvance is the SINGLE
+     save owner for both click and Enter. runAction returns true on a landed save and
+     false when it swallowed an error; afterSave (advance + toast) is gated on that. */
   function passAndAdvance() {
     const passBtn = $('#b-pass');
-    // Route through the same runAction the delegated click uses; keeps RBAC +
-    // validation + live/offline branching identical to every other write.
-    // runAction swallows a FieldValidationError (the empty-segments guard) and
-    // still RESOLVES, so advance + the "passed" toast are gated on real authored
-    // labels — an empty-segments Enter is a loud no-op, not a silent advance.
+    // Route through the same runAction every other write uses; keeps RBAC +
+    // validation + live/offline branching identical. runAction RESOLVES even when it
+    // swallows a FieldValidationError (the empty-segments guard / an offline media
+    // dataset not in the demo data layer) — but resolves to FALSE in that case, so we
+    // only advance + toast when the save actually LANDED (ok === true).
     if (passBtn && !passBtn.disabled && typeof runAction === 'function') {
-      runAction('save-annotation').then(() => { afterSave(); });
+      runAction('save-annotation').then((ok) => { if (ok) afterSave(); });
     } else {
       flashSave();
     }
@@ -530,15 +561,32 @@
     const labels = typeof window.annoCollectLabels === 'function' ? window.annoCollectLabels() : [];
     if (!labels.length) return;
     if (document.querySelector('#m-annotation [aria-invalid="true"]')) return;
-    toast('已通过 · 进入下一片段');
     advanceQueue();
   }
+  // Advance to the NEXT queue item after a save, or — at the end of the queue —
+  // stay put but clear the authored segments so a second Enter loud-no-ops instead
+  // of re-committing the same task. Never silently wraps to queue[0] (an already-
+  // processed item); each branch owns its own "已通过" toast (moved out of
+  // afterSave) so the message reflects what actually happened.
   function advanceQueue() {
     const queue = buildQueue();
     const idx = queue.findIndex((q) => q.id === player.sel);
-    const nextItem = queue[idx + 1] || queue[0];
-    if (nextItem && nextItem.id !== player.sel) selectEpisode(nextItem.id);
-    else renderQueue();
+    const next = queue[idx + 1];
+    if (next && next.id !== player.sel) {
+      toast('已通过 · 进入下一片段');
+      selectEpisode(next.id);
+    } else {
+      segments = [];
+      player.markIn = null;
+      segSeq = 0;
+      recomputeBoundaries();
+      renderTimeline();
+      renderSegList();
+      renderActiveSkill();
+      render();
+      renderQueue();
+      toast('已通过 · 队列已全部处理完');
+    }
   }
 
   /* ------------------------------- bindings -------------------------------- */
@@ -578,14 +626,12 @@
     on('#grounding', 'input', () => flashSave());
     // Mirror the O-key path: commit a segment from markIn -> cur (shared helper).
     on('#addseg', 'click', () => commitSegment());
-    // #b-pass save rides the shell's delegated data-action handler (a bubble-phase
-    // listener on document.body that calls runAction('save-annotation')). This
-    // direct listener is target-phase, so it would otherwise run BEFORE the save
-    // and advanceQueue would clear segments before the save reads them. Defer to a
-    // microtask so the bubble-phase save runs synchronously first (reading labels
-    // while still present); afterSave then only advances when segments are authored
-    // (else the delegated save loud-no-ops and we must NOT advance). Keeps 通过 honest.
-    on('#b-pass', 'click', () => { queueMicrotask(afterSave); });
+    // #b-pass: this target-phase listener calls stopPropagation to suppress the
+    // shell's bubble-phase delegated [data-action] handler, making passAndAdvance the
+    // SINGLE save owner. The button keeps data-action="save-annotation" only so
+    // syncWriteControls can RBAC-disable it. Click and Enter now share passAndAdvance,
+    // so both gate advance + toast on runAction's real result (ok === true).
+    on('#b-pass', 'click', (e) => { e.stopPropagation(); passAndAdvance(); });
     on('#b-rework', 'click', () => toast('已退回返工', true));
     on('#qcol', 'click', () => { const a = $('#anno'); if (a) a.classList.toggle('q-collapsed'); });
     // keyboard — only while the annotation module is active and not in an input
@@ -654,6 +700,10 @@
     if (!$('#m-annotation')) return;
     renderQueue(); renderTimeline(); renderSegList(); renderActiveSkill(); buildViews(); bind(); bindTabs(); bindTrack(); bindVideo();
     loadMediaManifest();
+    // Apply the initially-shown episode's mode/TOTAL once (no toast, no segment
+    // reset) so the first render's TOTAL matches its real frame count rather than
+    // the synthetic 240 default.
+    applyEpisodeMode(player.sel);
     seek(0);
     const ink = $('#ins-ink');
     if (ink) {

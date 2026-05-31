@@ -480,4 +480,53 @@ assert.match(anno, /skill_id:\s*g\.skill_id/, 'loaded gold segments must preserv
 // (e.g. an offline media dataset not in the demo data layer) must NOT advance.
 assert.match(anno, /\[aria-invalid="true"\][\s\S]*?return/, 'afterSave must not advance when the save left an inline field error');
 
+// ---------------------------------------------------------------------------
+// §10  Code-review findings #1–#6 (annotation viewer correctness). These pin the
+// fixed BEHAVIOR so a regression to the old "save fails but advances/wipes/toasts
+// 已通过" or "synthetic TOTAL hardcoded 240" path fails the build loudly.
+// ---------------------------------------------------------------------------
+// #1: runAction must report whether the write landed — TRUE after the switch
+// completes, FALSE in the swallowing catch — so the annotation pass gate can only
+// advance on a real save. Region-bound to runAction's try/catch shape (a loose
+// /return false/ would match other helpers and never fail on regression).
+assert.match(
+  js,
+  /return true;\s*\}\s*catch \(error\) \{[\s\S]*?setStatus[\s\S]*?return false;/,
+  'runAction must return true after a landed write and false in the swallowing catch (annotation pass gates on this)',
+);
+// #1 (annotation side): the pass gate must consume runAction's boolean (advance
+// only when ok), and #b-pass click must stopPropagation + route through
+// passAndAdvance so it is the single save owner (not the shell's delegated handler).
+assert.match(anno, /runAction\('save-annotation'\)\.then\(\(ok\) => \{ if \(ok\) afterSave\(\); \}\)/, 'passAndAdvance must advance only when runAction resolves truthy (the save actually landed)');
+assert.match(anno, /on\('#b-pass', 'click', \(e\) => \{ e\.stopPropagation\(\); passAndAdvance\(\); \}\)/, 'the #b-pass click must stopPropagation and route through passAndAdvance (single save owner)');
+// #2: synthetic TOTAL must come from the episode's real frame count, not a
+// hardcoded 240 — enterSyntheticMode takes a frames arg and binds TOTAL from it,
+// and applyEpisodeMode passes the per-row frames from buildQueue.
+assert.match(anno, /function enterSyntheticMode\(epId, frames\)/, 'enterSyntheticMode must accept a per-episode frames argument');
+assert.match(anno, /TOTAL = Number\(frames\) \|\| SYN_TOTAL/, 'enterSyntheticMode must set TOTAL from the bound frames (not a hardcoded 240)');
+assert.match(anno, /function applyEpisodeMode/, 'a shared applyEpisodeMode should resolve media vs synthetic mode + per-episode TOTAL');
+assert.match(anno, /enterSyntheticMode\(epId, row \? row\.frames : SYN_TOTAL\)/, 'applyEpisodeMode must pass the per-row frame count into enterSyntheticMode');
+// #3: advanceQueue must not silently wrap to an already-processed queue[0]; at the
+// end of the queue it clears the authored segments so a second Enter loud-no-ops.
+assert.match(anno, /const next = queue\[idx \+ 1\];/, 'advanceQueue must look only at the NEXT item (no wrap to queue[0])');
+assert.match(anno, /已通过 · 队列已全部处理完/, 'advanceQueue end-of-queue branch should say the queue is fully processed (no silent wrap)');
+// #4: commitSegment must reject overlapping/duplicate segments before pushing.
+assert.match(anno, /if \(segments\.some\(\(s\) => start < s\.end && end > s\.start\)\)/, 'commitSegment must reject a segment overlapping any existing one');
+// #5: switching episodes must reset the save-form status select to its default so
+// it never bleeds across episodes.
+assert.match(anno, /getElementById\('annotation-status'\); if \(st\) st\.value = 'review'/, 'applyEpisodeMode must reset the annotation status select per episode (Fix #5)');
+// #6: offline new-episode identity must be dataset-SCOPED (mirroring the backend's
+// dataset-scoped create_episode), not the global findEpisode.
+assert.match(
+  js,
+  /function requireNewEpisodeIdentity\(datasetIdentifier, episodeId\)[\s\S]*?allowed\.includes\(ep\.dataset_id\)/,
+  'requireNewEpisodeIdentity must be dataset-scoped (resolve the dataset, match within it), mirroring the backend',
+);
+assert.doesNotMatch(
+  js,
+  /function requireNewEpisodeIdentity\(episodeId\)/,
+  'requireNewEpisodeIdentity must not be the old global (datasetless) identity check',
+);
+assert.match(js, /requireNewEpisodeIdentity\(datasetId, episodeId\)/, 'the create-episode caller must pass the dataset into requireNewEpisodeIdentity');
+
 console.log('Embodied platform audit passed');
