@@ -248,12 +248,23 @@ def _resolve_model_reference(state: dict[str, Any], identifier: str) -> dict[str
 
 
 def _require_episode_in_dataset(state: dict[str, Any], dataset_id: str, episode_id: str) -> dict[str, Any]:
+    """Resolve an episode WITHIN the resolved dataset.
+
+    Episode identity is dataset-scoped: two datasets may each legitimately hold
+    'episode_000000'. Resolving the dataset first and matching the episode_id only
+    against episodes whose ``dataset_id`` belongs to that dataset (rather than a
+    GLOBAL first-match) keeps every dataset's episodes independently addressable —
+    so a second imported dataset's identically-named episode stays annotatable.
+    An episode_id that exists only in another dataset is still 'not part of' the
+    named dataset (422)."""
     dataset = _resolve_reference(state, "datasets", dataset_id, ("id", "name"))
-    episode = _resolve_reference(state, "episodes", episode_id, ("id", "episode_id"))
     allowed_dataset_refs = {dataset["id"], dataset["name"], dataset_id}
-    if episode["dataset_id"] not in allowed_dataset_refs:
-        raise HTTPException(status_code=422, detail=f"episode {episode_id} is not part of dataset {dataset_id}")
-    return episode
+    for episode in state["episodes"]:
+        if episode.get("dataset_id") in allowed_dataset_refs and _matches(
+            episode, episode_id, ("id", "episode_id")
+        ):
+            return episode
+    raise HTTPException(status_code=422, detail=f"episode {episode_id} is not part of dataset {dataset_id}")
 
 
 def _transition_job(job: dict[str, Any], status: str, message: str | None) -> None:
@@ -398,7 +409,15 @@ def create_episode(
 ) -> Episode:
     def _mutate(state: dict[str, Any]) -> Episode:
         dataset = _resolve_reference(state, "datasets", req.dataset_id, ("id", "name"))
-        if any(_matches(episode, req.episode_id, ("episode_id",)) for episode in state["episodes"]):
+        # Scope the episode_id uniqueness check to the TARGET dataset: two datasets
+        # may each legitimately hold 'episode_000000'. Matching against the resolved
+        # canonical dataset_id (not globally) lets a second dataset reuse an
+        # episode_id while still rejecting a true in-dataset duplicate.
+        if any(
+            episode.get("dataset_id") == dataset["id"]
+            and _matches(episode, req.episode_id, ("episode_id",))
+            for episode in state["episodes"]
+        ):
             raise HTTPException(status_code=409, detail=f"episode already exists: {req.episode_id}")
         payload = req.model_dump(mode="json")
         # Persist the RESOLVED canonical dataset_id (like create_simulation_job /
@@ -754,6 +773,10 @@ def enqueue_learning_item(
     repo: JsonRepository = Depends(_repo),
 ) -> LearningQueueItem:
     def _mutate(state: dict[str, Any]) -> LearningQueueItem:
+        # Episode reference is resolved BY ID (global, not dataset-scoped) on
+        # purpose: LearningQueueItemCreate carries no dataset_id to scope against,
+        # so there is no dataset context here. Callers must reference an episode by
+        # its unique canonical id or episode_id; dedup below stays correct either way.
         _require_reference(state, "episodes", req.episode_id, ("id", "episode_id"))
         # Server-side dedup mirroring the SPA's requireNewLearningIdentity
         # contract: reject a duplicate ACTIVE item for the same

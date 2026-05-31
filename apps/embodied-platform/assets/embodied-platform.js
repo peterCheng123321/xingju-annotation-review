@@ -278,6 +278,23 @@ function syncWriteControls() {
   });
 }
 
+// Fix item 6: detect a still-valid offline demo envelope in localStorage.
+// loadLiveState() builds state.data purely from the live endpoints and never
+// reads DEMO_STATE_KEY, so any work done while offline survives untouched in
+// localStorage but would otherwise be INVISIBLE once the backend is reachable
+// again — silently stranded, never surfaced. We never clear it on a live load
+// (that is the do-not-lose-data guarantee); instead we surface a warning so the
+// operator knows the unsynced local work is preserved and can reset to clear it.
+function hasUnsyncedLocalWork() {
+  try {
+    const saved = localStorage.getItem(DEMO_STATE_KEY);
+    if (!saved) return false;
+    return isValidStoredDemoState(JSON.parse(saved));
+  } catch {
+    return false;
+  }
+}
+
 function updateModeBanner() {
   const banner = document.getElementById('mode-banner');
   if (!banner) return;
@@ -296,6 +313,17 @@ function updateModeBanner() {
     const savedAge = state.demoSavedAt ? `，本地保存于 ${formatSavedAge(state.demoSavedAt)}` : '';
     text = `离线演示数据${savedAge}；写入只保存在当前浏览器。`;
     mode = 'offline';
+  }
+
+  // Item 6: when live, ADD (do not replace) a notice if unsynced offline work is
+  // still in this browser. Appended across every live sub-branch so the warning
+  // also surfaces in the at-risk fresh-session path (signed out, backend up) —
+  // not only the signed+healthy case — where it would otherwise be masked by the
+  // read-only banner. The envelope is kept (never discarded); 重置演示数据 clears it.
+  if (state.live && hasUnsyncedLocalWork()) {
+    const notice = '本浏览器仍存有未同步的离线演示数据（未在实时视图中显示，也未被覆盖）。如不再需要，可点击“重置演示数据”清除。';
+    text = text ? `${text} ${notice}` : `API 已连接：${notice}`;
+    mode = 'warning';
   }
 
   banner.textContent = text;
@@ -824,9 +852,18 @@ function requireModel(identifier, fieldId = 'model-name') {
 }
 
 function requireEpisodeInDataset(datasetIdentifier, episodeIdentifier) {
+  // Mirror the backend's dataset-SCOPED episode resolution: two datasets may each
+  // hold 'episode_000000', so resolve the episode WITHIN the resolved dataset
+  // rather than via the global findEpisode (which would bind to another dataset's
+  // identically-named episode and falsely reject the second dataset's episode).
   const dataset = requireDataset(datasetIdentifier, 'annotation-dataset');
-  const episode = requireEpisode(episodeIdentifier, 'annotation-episode');
-  if (![dataset.id, dataset.name, datasetIdentifier].includes(episode.dataset_id)) {
+  const allowed = [dataset.id, dataset.name, datasetIdentifier];
+  const episode = (state.data.episodes || []).find((ep) => (
+    allowed.includes(ep.dataset_id) && (ep.id === episodeIdentifier || ep.episode_id === episodeIdentifier)
+  ));
+  if (!episode) {
+    // Distinguish "exists elsewhere" (cross-dataset) from "missing entirely" only
+    // in message; both are an annotation-episode field error.
     throw new FieldValidationError('annotation-episode', `片段 ${episodeIdentifier} 不属于数据集 ${datasetIdentifier}`);
   }
 }
@@ -855,6 +892,12 @@ function assertOfflineReference(liveWrite, check) {
 }
 
 async function commitLiveWrite(operation) {
+  // INVARIANT (Fix item 5): a live write failure must surface as an ERROR — it
+  // must NOT be masked as a 'saved to local demo' success. We deliberately do
+  // NOT wrap operation() in a try/catch that falls back to useLocal/persistDemoState:
+  // any rejection propagates to runAction's shared catch, which shows the error
+  // and leaves no false local-success. Local fallback only ever happens at LOAD
+  // time (loadLiveState throws -> loadDemoState), for genuine connectivity loss.
   await operation();
   await refreshState({ preserveLiveOnFailure: true });
 }

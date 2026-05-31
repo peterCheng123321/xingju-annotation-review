@@ -248,6 +248,64 @@ assert.match(js, /\.module-panel input, \.module-panel select/, 'write-form lock
 assert.doesNotMatch(js, /querySelectorAll\('input, select'\)/, 'form-locking must not blanket-disable every input/select');
 
 // ---------------------------------------------------------------------------
+// §4b  Hardening fixes — episode-identity scoping (item 1), live-write failures
+// surface as errors (item 5), unsynced offline work is never silently stranded
+// on a live reload (item 6). These pin the INTENT, not incidental strings.
+// ---------------------------------------------------------------------------
+// Item 1 (JS mirror): requireEpisodeInDataset must resolve the episode WITHIN the
+// resolved dataset (filter by allowed dataset refs), NOT via the global
+// findEpisode — so two datasets' identically-named episodes stay independent.
+assert.match(
+  js,
+  /function requireEpisodeInDataset[\s\S]*?\(state\.data\.episodes \|\| \[\]\)\.find\(\(ep\) => \([\s\S]*?allowed\.includes\(ep\.dataset_id\)/,
+  'requireEpisodeInDataset must resolve the episode within the resolved dataset (dataset-scoped), mirroring the backend',
+);
+assert.doesNotMatch(
+  js,
+  /function requireEpisodeInDataset[\s\S]*?requireEpisode\(episodeIdentifier/,
+  'requireEpisodeInDataset must NOT use the global findEpisode/requireEpisode (that binds to another dataset\'s episode)',
+);
+// Item 5: a live write failure must surface as an error, never be masked as a
+// 'saved to local demo' success. commitLiveWrite must await the op then refresh,
+// with no swallowing catch that falls back to a local row.
+assert.match(
+  js,
+  /async function commitLiveWrite\(operation\)\s*\{[\s\S]*?await operation\(\);[\s\S]*?await refreshState/,
+  'commitLiveWrite should await the op then refresh — no catch that masks the failure',
+);
+// Isolate the commitLiveWrite body (up to its column-0 closing brace), strip
+// line comments, and assert the CODE contains no catch / local-fallback — a catch
+// that falls back to a local success here would be the masking regression.
+const commitBody = (js.match(/async function commitLiveWrite\(operation\)\s*\{[\s\S]*?\n\}/) || [''])[0]
+  .replace(/\/\/[^\n]*/g, '');
+assert.ok(commitBody, 'commitLiveWrite should be defined');
+assert.doesNotMatch(
+  commitBody,
+  /catch|useLocal|persistDemoState/,
+  'commitLiveWrite must NOT catch a write failure and fall back to a local success',
+);
+// Item 6: live load must surface (not silently strand) unsynced offline work,
+// and must NEVER discard it. loadLiveState builds state purely from the live
+// endpoints; the mode banner detects the preserved localStorage envelope and
+// warns. The envelope is only ever cleared by an explicit reset, not a live load.
+assert.match(js, /function hasUnsyncedLocalWork/, 'a detector for unsynced offline work should exist (item 6)');
+assert.match(
+  js,
+  /hasUnsyncedLocalWork\(\)[\s\S]*?未同步的离线演示数据/,
+  'a live, signed, healthy session with unsynced offline work should surface a warning (item 6)',
+);
+const loadLiveBody = (js.match(/async function loadLiveState\(\)\s*\{[\s\S]*?\n\}/) || [''])[0]
+  .replace(/\/\/[^\n]*/g, '');
+assert.ok(loadLiveBody, 'loadLiveState should be defined');
+assert.doesNotMatch(
+  loadLiveBody,
+  /removeItem\(DEMO_STATE_KEY\)/,
+  'loadLiveState must NOT discard the offline demo envelope (do not lose unsynced work)',
+);
+// Resolution must be reachable: an explicit reset clears the envelope.
+assert.match(js, /async function resetDemoState[\s\S]*?removeItem\(DEMO_STATE_KEY\)/, 'reset must clear the offline envelope so the item-6 warning can self-clear');
+
+// ---------------------------------------------------------------------------
 // §5  Monitoring instrument board + table fallback (preserved renderMonitoring).
 // ---------------------------------------------------------------------------
 for (const cls of ['.mon-board', '.mon-tile', '.mon-tile__value', '.mon-tile__bar', '.mon-gauge', '.mon-gauge__fill']) {
