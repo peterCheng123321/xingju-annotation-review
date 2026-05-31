@@ -122,14 +122,27 @@
     const list = $('#q-list');
     if (!list) return;
     const queue = buildQueue();
-    // Keep selection valid against the current queue. When the selected episode
-    // vanished, the NEW selection needs its own mode/TOTAL applied (else its TOTAL
-    // would keep the prior episode's frame count). Only on an actual sel change —
-    // applyEpisodeMode resets video currentTime, so calling it every annoSync would
-    // interrupt playback.
+    // Keep selection valid against the current queue. A vanished selection is a
+    // real re-selection: delegate to selectEpisode (which resets segments/markIn so
+    // the save field + authored segments can't desync onto the new episode) and
+    // bail — selectEpisode re-renders the queue with the now-valid selection.
     if (!queue.some((q) => q.id === player.sel) && queue.length) {
-      player.sel = queue[0].id;
-      applyEpisodeMode(player.sel);
+      selectEpisode(queue[0].id);
+      return;
+    }
+    // Live data can land AFTER start() bound TOTAL from the synchronous demo
+    // fallback (e.g. 240) — for a still-present, non-media episode whose real
+    // frame_count now differs, rebind the timeline scale ONLY (no input/status/
+    // segment changes, so it is safe on every annoSync; a no-op once in sync). This
+    // closes the residual hole where an auto-selected live episode kept the demo's
+    // TOTAL and let an authored end_frame exceed the backend frame_count.
+    const curRow = queue.find((q) => q.id === player.sel);
+    if (curRow && !curRow.media && Number(curRow.frames) && Number(curRow.frames) !== TOTAL) {
+      TOTAL = Number(curRow.frames);
+      recomputeBoundaries();
+      renderTimeline();
+      const totEl = $('.tl-read .tot'); if (totEl) totEl.textContent = '/' + TOTAL;
+      const resEl = $('.stage-top .res'); if (resEl) resEl.textContent = `RGB · 640×480 · 30fps · ${TOTAL}f`;
     }
     const count = $('#q-count');
     if (count) count.textContent = String(queue.length);
