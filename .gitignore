@@ -100,3 +100,11 @@ backend/data/embodied/*
 .superpowers/
 *.bak
 test-results/
+
+# ML training proof venv (torch) — not committed
+ml/.venv/
+ml/artifacts/**/*.pt
+
+# embodied-platform runtime JSON store (not source)
+backend/data/embodied_platform/
+*.lock

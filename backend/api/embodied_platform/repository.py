@@ -1,0 +1,138 @@
+"""JSON-file repository for the embodied-only platform fallback backend."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import fcntl
+import json
+import logging
+import os
+from collections.abc import Callable
+from pathlib import Path
+from threading import RLock
+from typing import Any, Iterator, TypeVar
+from uuid import uuid4
+
+from .schema import SystemSettings
+
+
+logger = logging.getLogger(__name__)
+
+
+COLLECTIONS = [
+    "datasets",
+    "episodes",
+    "imports",
+    "annotation_tasks",
+    "training_jobs",
+    "models",
+    "simulation_jobs",
+    "deployments",
+    "learning_queue",
+    "audit_events",
+]
+
+_LOCKS: dict[Path, RLock] = {}
+T = TypeVar("T")
+
+
+def _lock_for(path: Path) -> RLock:
+    resolved = path.resolve()
+    if resolved not in _LOCKS:
+        _LOCKS[resolved] = RLock()
+    return _LOCKS[resolved]
+
+
+def data_root() -> Path:
+    return Path(
+        os.environ.get(
+            "XINGJU_EMBODIED_PLATFORM_DATA_ROOT",
+            Path(__file__).resolve().parents[2] / "data" / "embodied_platform",
+        )
+    )
+
+
+def state_path() -> Path:
+    return data_root() / "state.json"
+
+
+def empty_state() -> dict[str, Any]:
+    state: dict[str, Any] = {name: [] for name in COLLECTIONS}
+    state["system_settings"] = SystemSettings().model_dump(mode="json")
+    return state
+
+
+class JsonRepository:
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or state_path()
+        self._lock = _lock_for(self.path)
+
+    def read(self) -> dict[str, Any]:
+        with self._lock:
+            with self._file_lock(shared=True):
+                return self._read_unlocked()
+
+    def write(self, state: dict[str, Any]) -> None:
+        with self._lock:
+            with self._file_lock(shared=False):
+                self._write_unlocked(state)
+
+    def mutate(self, mutator: Callable[[dict[str, Any]], T]) -> T:
+        with self._lock:
+            with self._file_lock(shared=False):
+                state = self._read_unlocked()
+                result = mutator(state)
+                self._write_unlocked(state)
+                return result
+
+    @contextmanager
+    def _file_lock(self, *, shared: bool) -> Iterator[None]:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.with_name(f"{self.path.name}.lock")
+        with lock_path.open("a") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+    def _read_unlocked(self) -> dict[str, Any]:
+        if not self.path.exists():
+            return empty_state()
+        try:
+            with self.path.open() as f:
+                state = json.load(f)
+        except (json.JSONDecodeError, OSError, ValueError) as exc:
+            logger.warning("embodied platform state file unreadable, using empty state: %s", exc)
+            return empty_state()
+        if not isinstance(state, dict):
+            logger.warning(
+                "embodied platform state file is not a JSON object (got %s), using empty state",
+                type(state).__name__,
+            )
+            return empty_state()
+        base = empty_state()
+        # Only carry over recognized keys; coerce any present-but-non-list
+        # collection to [] so a corrupt shape (e.g. {"datasets": 5}) cannot make
+        # every read endpoint 500 while iterating.
+        for name in COLLECTIONS:
+            value = state.get(name)
+            base[name] = value if isinstance(value, list) else []
+        settings = state.get("system_settings")
+        if isinstance(settings, dict):
+            base["system_settings"] = settings
+        return base
+
+    def _write_unlocked(self, state: dict[str, Any]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(f"{self.path.name}.{uuid4().hex}.tmp")
+        try:
+            with tmp.open("w") as f:
+                # allow_nan=False so the on-disk state file is always RFC-8259
+                # JSON (no bare NaN/Infinity tokens that other parsers reject).
+                json.dump(state, f, indent=2, sort_keys=True, allow_nan=False)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        finally:
+            tmp.unlink(missing_ok=True)

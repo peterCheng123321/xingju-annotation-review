@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="具身平台运营台图标">
+  <rect width="512" height="512" rx="96" fill="#0a7d57"/>
+  <rect x="40" y="40" width="432" height="432" rx="72" fill="#10b981"/>
+  <g fill="none" stroke="#04130d" stroke-linecap="round" stroke-linejoin="round" stroke-width="22">
+    <rect x="150" y="120" width="212" height="170" rx="48"/>
+    <path d="M256 290v52M186 410h140"/>
+    <path d="M196 342h120a40 40 0 0 1 40 40v28H156v-28a40 40 0 0 1 40-40Z"/>
+  </g>
+  <g fill="#04130d">
+    <circle cx="216" cy="200" r="22"/>
+    <circle cx="296" cy="200" r="22"/>
+  </g>
+</svg>

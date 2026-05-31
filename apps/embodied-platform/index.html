@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#10b981">
+<title>具身平台运营台 · Console</title>
+<link rel="manifest" href="assets/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap">
+<link rel="stylesheet" href="assets/embodied-platform.css?v=15">
+</head>
+<body>
+<div class="app">
+
+  <!-- ============================ topbar ============================ -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="3.5" width="11" height="9" rx="2.5"></rect><circle cx="10" cy="8" r="1" fill="currentColor" stroke="none"></circle><circle cx="14" cy="8" r="1" fill="currentColor" stroke="none"></circle><path d="M12 12.5v3M7.5 20.5h9"></path><path d="M9 15.5h6a2 2 0 0 1 2 2v3H7v-3a2 2 0 0 1 2-2Z"></path></svg></span>
+    </div>
+    <div class="t-title"><h1 id="t-h1">总览</h1><span class="crumb" id="t-crumb">运行总览看板</span></div>
+    <div class="t-grow"></div>
+    <label class="search t-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>
+      <input placeholder="搜索数据集、片段、任务、模型…" id="globalsearch" aria-label="全局搜索">
+      <kbd>⌘K</kbd>
+    </label>
+    <span class="savechip saved" id="savechip"><span class="d"></span><span id="save-text">已保存 · 刚刚</span></span>
+    <span id="api-status" class="status-pill" aria-live="polite">启动中</span>
+    <div class="who">
+      <button type="button" id="login-toggle" class="btn sm">登录</button>
+      <span id="principal-label" hidden></span>
+      <button type="button" id="logout-btn" class="btn sm" hidden>退出</button>
+      <div id="login-form" role="dialog" aria-label="登录" hidden>
+        <label class="login-field">操作者
+          <input id="login-actor" type="text" autocomplete="username" value="operator-a">
+        </label>
+        <label class="login-field">角色
+          <select id="login-role">
+            <option value="admin">管理员 admin</option>
+            <option value="data_manager">数据管理 data_manager</option>
+            <option value="annotator">标注员 annotator</option>
+            <option value="reviewer">复核员 reviewer</option>
+            <option value="ml_engineer">算法工程师 ml_engineer</option>
+            <option value="deployment_operator">部署操作员 deployment_operator</option>
+            <option value="operator">运营 operator</option>
+          </select>
+        </label>
+        <label class="login-field">通行码
+          <input id="login-passcode" type="password" autocomplete="current-password">
+        </label>
+        <p class="login-hint">登录后将以签名身份解锁在线写入。</p>
+        <div class="login-row">
+          <button type="button" id="login-submit" class="btn primary sm">登录</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============================ body ============================ -->
+  <div class="body">
+    <nav class="rail" id="rail" aria-label="模块导航" role="tablist"></nav>
+
+    <main class="content" id="content">
+
+      <!-- ===================== OVERVIEW ===================== -->
+      <section class="module scroll" id="m-overview" data-module="overview" data-screen-label="总览" role="tabpanel" aria-label="总览">
+        <div class="module-pad">
+          <div class="page-head">
+            <div><div class="eyebrow">运行总览</div><h2>现在该关注什么</h2>
+              <div class="sub">横跨十个模块的实时健康、队列与活动聚合</div></div>
+          </div>
+          <section id="mode-banner" class="mode-banner" role="status" aria-live="polite" hidden></section>
+          <div class="healthstrip">
+            <div class="hs lead"><div class="l">集群健康</div><div class="v"><span class="d"></span><span id="ov-health">正常运行</span></div></div>
+            <div class="hs"><div class="l">在线机器人</div><div class="v num" id="ov-fleet">—</div></div>
+            <div class="hs"><div class="l">运行任务</div><div class="v num" id="ov-running">0</div></div>
+            <div class="hs"><div class="l">未处理告警</div><div class="v num" id="ov-alerts">0</div></div>
+          </div>
+          <div class="ovgrid">
+            <div class="card"><div class="card-h">队列深度 <a data-go="annotation">前往标注</a></div>
+              <div class="bars" id="ov-queues"></div></div>
+            <div class="card"><div class="card-h">仿真成功率</div>
+              <div class="gauge"><span id="ov-spark"></span><div class="gv num" id="ov-sim">—</div><div class="gl" id="ov-sim-sub">近 Sim2Real 通过率</div></div></div>
+            <div class="card"><div class="card-h">训练进度 <a data-go="training">前往训练</a></div>
+              <div class="proglist" id="ov-training"></div></div>
+            <div class="card span2"><div class="card-h">最近活动 <a data-go="audit">审计日志</a></div>
+              <div class="feed" id="ov-feed"></div></div>
+            <div class="card"><div class="card-h">部署状态 <a data-go="deployment">前往部署</a></div>
+              <div class="bars" id="ov-deploy"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== DATA ===================== -->
+      <section class="module scroll" id="m-data" data-module="data" data-screen-label="数据" role="tabpanel" aria-label="数据">
+        <div class="module-pad">
+          <div class="page-head">
+            <div><div class="eyebrow">多模态数据管理</div><h2>数据集接入与片段登记</h2>
+              <div class="sub">先看数据 · 创建与导入在弹窗中完成，列表保持干净</div></div>
+            <div class="grow"></div>
+            <button class="btn primary" id="data-create-btn" data-create="data"><span class="plus">+</span>创建数据集</button>
+          </div>
+          <div class="metrics" id="data-metrics"></div>
+          <div class="toolbar">
+            <label class="search" style="width:240px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg><input id="data-filter" placeholder="过滤数据集…" aria-label="过滤数据集"></label>
+            <div class="grow"></div>
+            <span class="res" id="data-res">0 个数据集</span>
+            <button class="btn sm ghost" id="data-refresh" data-action="refresh-monitoring" title="刷新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16"></path><path d="M3 21v-5h5"></path></svg></button>
+          </div>
+          <div class="table-card" id="data-table-card"></div>
+        </div>
+      </section>
+
+      <!-- ===================== ANNOTATION ===================== -->
+      <section class="module" id="m-annotation" data-module="annotation" data-screen-label="标注" role="tabpanel" aria-label="标注">
+        <div class="anno" id="anno">
+          <!-- queue -->
+          <aside class="pane queue">
+            <div class="q-head"><button class="qcol" id="qcol" title="折叠队列"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"></path></svg></button><span class="t">任务队列</span><span class="grow"></span><span class="count" id="q-count">0</span></div>
+            <div class="q-filter">
+              <button class="on" data-filter="all">全部</button>
+              <button data-filter="review">待复核</button>
+              <button data-filter="rework">返工</button>
+            </div>
+            <div class="q-list" id="q-list"></div>
+          </aside>
+          <!-- stage -->
+          <section class="pane stagewrap" id="stagewrap">
+            <div class="stage-top">
+              <span class="ep" id="stage-ep">episode-000042</span>
+              <span class="res">RGB · 640×480 · 30fps · 240f</span>
+              <span class="grow"></span>
+              <button class="vchip on" data-layer="bbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="6" width="16" height="12" rx="2"></rect></svg>目标框</button>
+              <button class="vchip on" data-layer="grip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M3 12h18"></path></svg>夹爪</button>
+              <button class="vchip" data-layer="depth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17 10 7l4 6 2-3 4 7Z"></path></svg>深度</button>
+            </div>
+            <div class="canvas" id="canvas">
+              <div class="frame-img" id="frameimg">
+                <div class="grain"></div>
+                <div class="frame-cap">RGB · 帧 <b id="cap-frame">000</b> / 240</div>
+                <div class="bbox" id="bbox" data-label="bin · 0.97"><span class="gh tl"></span><span class="gh tr"></span><span class="gh bl"></span><span class="gh br"></span></div>
+                <div class="grip" id="grip"></div>
+              </div>
+              <div class="play-pulse" id="playpulse"><button id="bigplay" title="播放 (空格)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg></button></div>
+            </div>
+            <div class="timeline">
+              <div class="tl-ctrl">
+                <button class="tl-btn" id="b-prev" title="上一关键帧 (←)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"></path></svg></button>
+                <button class="tl-btn play" id="b-play" title="播放/暂停 (空格)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" id="playicon"></path></svg></button>
+                <button class="tl-btn" id="b-next" title="下一关键帧 (→)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"></path></svg></button>
+                <div class="tl-read"><span class="cur num" id="rd-frame">000</span><span class="tot">/240</span><span class="tc num" id="rd-tc">00:00.0</span></div>
+                <div class="tl-grow"></div>
+                <div class="tl-speed" id="speed"><button data-x="0.5">0.5×</button><button class="on" data-x="1">1×</button><button data-x="2">2×</button><button data-x="4">4×</button></div>
+              </div>
+              <div class="track" id="track">
+                <div class="lane seg" id="lane-seg"></div>
+                <div class="ticks" id="ticks"></div>
+                <div class="lane event" id="lane-event"></div>
+                <div class="playhead" id="playhead"><div class="scrub-tip" id="scrubtip">0</div></div>
+              </div>
+            </div>
+          </section>
+          <!-- inspector -->
+          <aside class="pane inspect">
+            <div class="ins-tabs" id="ins-tabs">
+              <button class="ins-tab on" data-tab="labels">标注</button>
+              <button class="ins-tab" data-tab="task">任务</button>
+              <button class="ins-tab" data-tab="activity">活动</button>
+              <span class="ins-ink" id="ins-ink"></span>
+            </div>
+            <div class="ins-body" id="ins-body">
+              <div class="sec"><div class="sec-h">标注上下文</div>
+                <div class="field"><label>数据集 ID</label><input class="input" id="annotation-dataset" value="warehouse-pick-v1"></div>
+                <div class="field"><label>片段 ID</label><input class="input" id="annotation-episode" value="episode-000042"></div>
+                <div class="field two">
+                  <div><label>负责人</label><input class="input" id="annotation-assignee" value="operator-a"></div>
+                  <div><label>状态</label><select class="sel" id="annotation-status"><option value="review">待复核</option><option value="open">待处理</option><option value="accepted">已通过</option><option value="rework">返工</option></select></div>
+                </div>
+              </div>
+              <div class="sec"><div class="sec-h">任务类型</div>
+                <div class="ttype" id="ttype">
+                  <button class="on" data-t="traj"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c5 0 5-12 10-12 3 0 4 4 6 4"></path></svg></span>轨迹分段</button>
+                  <button data-t="success"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"></path></svg></span>成功判定</button>
+                  <button data-t="ground"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"></path></svg></span>语言对齐</button>
+                  <button data-t="safety"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7Z"></path></svg></span>安全事件</button>
+                </div></div>
+              <div class="sec"><div class="sec-h">轨迹分段 <span class="add" id="addseg">＋ 添加分段</span></div>
+                <div class="seglist" id="seglist"></div></div>
+              <div class="sec"><div class="sec-h">任务结果</div>
+                <div class="field"><label>抓取是否成功</label>
+                  <div class="seg-toggle" id="successtoggle"><button class="yes on" data-v="yes">✓ 成功</button><button class="no" data-v="no">✕ 失败</button></div></div></div>
+              <div class="sec"><div class="sec-h">语言指令</div>
+                <textarea class="ta" id="grounding" rows="2" placeholder="描述该片段对应的自然语言指令…">将蓝色料箱抓起并放到 A 货架</textarea></div>
+            </div>
+            <div class="kbar">
+              <span class="kb"><kbd>Space</kbd> 播放</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> 关键帧</span>
+              <span class="kb"><kbd>I</kbd>/<kbd>O</kbd> 设起止</span><span class="kb"><kbd>↵</kbd> 通过</span>
+            </div>
+            <div class="review">
+              <button class="btn danger" id="b-rework"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>返工</button>
+              <button class="btn primary" id="b-pass" data-action="save-annotation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"></path></svg>通过</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- training / models / simulation / deployment / learning / monitoring / audit / system
+           module shells are injected by embodied-platform.js (Stage 2/3 fill them). -->
+    </main>
+  </div>
+</div>
+
+<!-- shared create / action modal (built per-module by JS) -->
+<div class="backdrop" id="backdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="mh"><h3 id="modal-title">创建数据集</h3><button class="x" id="modal-x" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
+    <div class="mb" id="modal-body"></div>
+    <div class="mf"><button class="btn" id="modal-cancel">取消</button><button class="btn primary" id="modal-submit">创建</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><span class="d"></span><span id="toast-text">已保存</span></div>
+
+<script src="assets/embodied-platform.js?v=15"></script>
+<script src="assets/annotation.js?v=15"></script>
+</body>
+</html>

@@ -1,0 +1,346 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const root = process.cwd();
+const appDir = path.join(root, 'apps', 'embodied-platform');
+const htmlPath = path.join(appDir, 'index.html');
+const cssPath = path.join(appDir, 'assets', 'embodied-platform.css');
+const jsPath = path.join(appDir, 'assets', 'embodied-platform.js');
+const annoPath = path.join(appDir, 'assets', 'annotation.js');
+const manifestPath = path.join(appDir, 'assets', 'manifest.webmanifest');
+const iconPath = path.join(appDir, 'assets', 'icon.svg');
+const fixturePath = path.join(appDir, 'fixtures', 'demo-state.json');
+const swPath = path.join(appDir, 'sw.js');
+
+for (const [p, label] of [
+  [appDir, 'apps/embodied-platform folder'],
+  [htmlPath, 'index.html'],
+  [cssPath, 'CSS'],
+  [jsPath, 'JS'],
+  [annoPath, 'annotation engine JS'],
+  [manifestPath, 'PWA manifest'],
+  [iconPath, 'PWA icon'],
+  [fixturePath, 'demo fallback fixtures'],
+  [swPath, 'service worker'],
+]) {
+  assert.equal(fs.existsSync(p), true, `embodied platform ${label} should exist`);
+}
+
+const html = fs.readFileSync(htmlPath, 'utf8');
+const css = fs.readFileSync(cssPath, 'utf8');
+const js = fs.readFileSync(jsPath, 'utf8');
+const anno = fs.readFileSync(annoPath, 'utf8');
+const manifest = fs.readFileSync(manifestPath, 'utf8');
+const icon = fs.readFileSync(iconPath, 'utf8');
+const fixture = fs.readFileSync(fixturePath, 'utf8');
+const sw = fs.readFileSync(swPath, 'utf8');
+const all = `${html}\n${css}\n${js}\n${manifest}\n${icon}\n${fixture}`;
+const visibleCopy = `${html}\n${js}\n${manifest}\n${fixture}`;
+
+// ---------------------------------------------------------------------------
+// §1  Ten lifecycle modules — the rail NAV ids + router METAs + their renderers.
+// The emerald console builds module sections in JS (ensureModule/renderActive),
+// so module presence is asserted in JS (the data-module attr is set there),
+// with overview/data/annotation also carrying static shells in index.html.
+// ---------------------------------------------------------------------------
+const MODULE_IDS = ['overview', 'data', 'annotation', 'training', 'models', 'simulation', 'deployment', 'learning', 'monitoring', 'audit', 'system'];
+// The router declares all eleven lifecycle ids and each carries a META label
+// (not a bare-string match — `${id}:` ties presence to the real META map).
+assert.match(js, /const MODULE_IDS = \[[^\]]*'overview'[^\]]*'system'[^\]]*\]/, 'MODULE_IDS should enumerate every lifecycle module');
+for (const id of MODULE_IDS) {
+  assert.match(js, new RegExp(`${id}:\\s*\\['`), `META should label module '${id}'`);
+}
+// Each non-overview/non-annotation module reaches real content through a
+// specific renderer — assert the dispatch, not a bare id string.
+assert.match(js, /const LIST_MODULE_IDS = \[[^\]]*'training'[^\]]*'audit'[^\]]*\]/, 'the six list modules should share LIST_MODULE_IDS');
+assert.match(js, /LIST_MODULE_IDS\.includes\(activeModule\)\)\s*\{\s*renderListModule\(activeModule\)/, 'list modules should dispatch to renderListModule');
+assert.match(js, /activeModule === 'monitoring'\)\s*\{\s*renderMonitoringModule\(\)/, 'monitoring should dispatch to its renderer');
+assert.match(js, /activeModule === 'system'\)\s*\{\s*renderSystemModule\(\)/, 'system should dispatch to its renderer');
+// The three statically-authored module shells exist in index.html...
+for (const id of ['overview', 'data', 'annotation']) {
+  assert.match(html, new RegExp(`data-module="${id}"`), `${id} module shell should be authored in index.html`);
+  assert.match(html, new RegExp(`id="m-${id}"`), `${id} module section id should exist`);
+}
+// ...and the remaining seven are injected by ensureModule, not dead scaffolds.
+assert.match(js, /function ensureModule/, 'router should lazily build module sections');
+assert.doesNotMatch(js, /function renderScaffold/, 'dead "coming soon" scaffold renderer should be gone — every module renders real content');
+assert.doesNotMatch(js, /将在后续阶段补齐|沿用同一套设计系统与组件/, 'no "later stage" scaffold copy should remain');
+
+// Localization: Simplified Chinese product UI, no leaked medical / English copy.
+assert.match(html, /<html lang="zh-CN">/, 'embodied app should declare Simplified Chinese');
+assert.match(html, /具身平台运营台/, 'product title should be Simplified Chinese');
+assert.match(html, /数据集接入与片段登记/, 'data module heading should be localized');
+assert.match(js, /排队中/, 'job status labels should be localized');
+assert.match(js, /暂无记录/, 'empty table state should be localized');
+assert.match(js, /需要签名写入权限/, 'live read-only message should be localized');
+assert.doesNotMatch(all, /medical|clinical|lesion|dicom|ct scan|radiology/i, 'no medical copy in the embodied-only app');
+assert.doesNotMatch(
+  visibleCopy,
+  /Create dataset|Save annotation|Activate model|No records yet|action failed|Dataset name is required/i,
+  'major user-visible copy should be Chinese',
+);
+
+// ---------------------------------------------------------------------------
+// §2  Emerald "Direction A" design system (NOT the old Azure/IBM-Plex spec).
+// Asserts the real ported tokens/fonts so a revert to a different palette or
+// type system fails loudly.
+// ---------------------------------------------------------------------------
+for (const token of ['--bg:', '--panel:', '--ink:', '--acc:', '--acc-ink:', '--acc-soft:', '--warn:', '--danger:', '--info:']) {
+  assert.match(css, new RegExp(token.replace(/-/g, '\\$&')), `design token ${token} should be defined in :root`);
+}
+assert.match(css, /--bg:\s*#f4f4f2/, 'app background should be the warm-zinc Direction A surface');
+assert.match(css, /--panel:\s*#ffffff/, 'panels should be white cards');
+assert.match(css, /--ink:\s*#1c1c1f/, 'primary ink should be near-black');
+assert.match(css, /--acc:\s*#10b981/, 'emerald accent should be defined');
+// The old dark "Ground Control" teal-green palette and a blue rebrand must both be absent.
+assert.doesNotMatch(css, /--bg:\s*#08110f|#34e0a1|#1f8f78/i, 'old dark teal palette should be gone');
+assert.doesNotMatch(css, /--brand-lum:\s*#2563eb|--st-ok:\s*#2563eb/i, 'no Azure-blue rebrand tokens — Direction A is emerald');
+
+// Geist / Geist Mono / Noto Sans SC font system (spec §design-ref).
+for (const family of ['Geist:wght', 'Geist\\+Mono', 'Noto\\+Sans\\+SC']) {
+  assert.match(html, new RegExp(family), `Google Fonts link should request ${family.replace(/\\\+/g, ' ')}`);
+}
+assert.match(css, /--font:\s*'Geist'/, 'CSS font stack should lead with Geist');
+assert.match(css, /--mono:\s*'Geist Mono'/, 'CSS mono stack should use Geist Mono');
+assert.match(css, /'Noto Sans SC'/, 'CSS should include Noto Sans SC for the Chinese UI');
+// Geist must LEAD both stacks (a fallback like 'IBM Plex Mono' is allowed deep
+// in the mono chain); Chakra Petch is from a different design and absent here.
+assert.doesNotMatch(css, /--font:\s*'IBM Plex|font-family:\s*'IBM Plex/i, 'IBM Plex should not be the lead UI font — Direction A leads with Geist');
+assert.doesNotMatch(css, /Chakra Petch/i, 'Chakra Petch is from a different design and should not appear');
+
+// Semantic status tag classes emitted by the preserved tag() helper.
+for (const cls of ['.tag--neutral', '.tag--info', '.tag--ok', '.tag--warn', '.tag--danger', '.tag--faint']) {
+  assert.match(css, new RegExp(cls.replace(/[.-]/g, '\\$&')), `semantic tag class ${cls} should be styled`);
+}
+assert.match(js, /tag--\$\{token\}/, 'tag() should attach a semantic status class');
+assert.match(js, /STATUS_TOKENS/, 'tag() should derive its color from the status->token map');
+assert.match(js, /escapeHtml\(LABELS\[text\]/, 'tag() must keep escaping its dynamic label');
+for (const [status, token] of [['running', 'info'], ['succeeded', 'ok'], ['review', 'warn'], ['failed', 'danger'], ['low', 'faint'], ['queued', 'neutral']]) {
+  assert.match(js, new RegExp(`${status}:\\s*'${token}'`), `status '${status}' should map to the '${token}' token`);
+}
+
+// Console shell primitives (rail, topbar, table, modal, toast) are styled.
+for (const cls of ['.rail-item', '.topbar', '.ui-table', '.table-card', '.metric', '.rowmenu', '.modal', '.toast', '.bulkbar', '.pager']) {
+  assert.match(css, new RegExp(cls.replace(/[.-]/g, '\\$&')), `console primitive ${cls} should be styled`);
+}
+// Button hierarchy actually used by the emerald shell (.btn / .btn.primary / .btn.danger).
+assert.match(css, /\.btn\.primary\{/, 'primary button variant should be styled');
+assert.match(css, /\.btn\.danger\{/, 'danger button variant should be styled');
+assert.match(css, /button:disabled|\.btn:disabled/, 'disabled controls should have explicit visual treatment');
+
+// ---------------------------------------------------------------------------
+// §3  Config-driven list renderer + state-machine wiring (Stage 2 deliverable).
+// ---------------------------------------------------------------------------
+assert.match(js, /const MODULES = \{/, 'a per-module descriptor map should drive the list modules');
+assert.match(js, /function renderListModule/, 'one config-driven list renderer should serve the list modules');
+assert.match(js, /function renderListTable/, 'the list renderer should build a sortable table from live state');
+for (const collection of ['training_jobs', 'models', 'simulation_jobs', 'deployments', 'learning_queue', 'audit_events']) {
+  assert.match(js, new RegExp(`collection:\\s*'${collection}'`), `descriptor for ${collection} should exist`);
+}
+// Job state-machine transitions mirror the backend and route through the
+// preserved write machinery (commitLiveWrite/apiWrite), not a forked client.
+assert.match(js, /const JOB_TRANSITIONS = \{[\s\S]*queued:\s*\['running', 'failed', 'cancelled'\]/, 'client JOB_TRANSITIONS should mirror the backend state machine');
+assert.match(js, /async function transitionJob/, 'a job-transition action should exist');
+assert.match(js, /\/status`, \{ status \}, 'PATCH'\)/, 'transitions should PATCH the backend /status endpoint with the target status');
+assert.match(js, /async function activateModelRow/, 'a model-activate row action should exist');
+assert.match(js, /\/activate`, \{\}, 'POST'\)/, 'activate should POST the backend /activate endpoint');
+assert.match(js, /commitLiveWrite/, 'transitions/activate should reuse the preserved live-write+refresh helper');
+// Transitions are live-only (offline state-machine semantics are out of scope).
+assert.match(js, /状态流转需要连接实时后端/, 'offline transitions should explain they need the live backend');
+// Monitoring + system bespoke renderers.
+assert.match(js, /function renderMonitoringModule/, 'monitoring should have a bespoke renderer');
+assert.match(js, /function renderSystemModule/, 'system should have a bespoke renderer');
+assert.match(js, /function renderQcSummary/, 'monitoring should surface a QC summary');
+
+// ---------------------------------------------------------------------------
+// §4  Preserved data layer — every primary action + endpoint still wired.
+// ---------------------------------------------------------------------------
+const primaryActions = [
+  'create-dataset', 'create-episode', 'start-import', 'save-annotation',
+  'start-training', 'activate-model', 'start-simulation', 'create-deployment',
+  'enqueue-learning', 'refresh-monitoring', 'write-audit', 'save-settings',
+];
+for (const action of primaryActions) {
+  assert.match(js, new RegExp(`case '${action}'|'${action}'`), `${action} should be wired in JS runAction/descriptors`);
+}
+// save-annotation + refresh-monitoring fire from static HTML controls; the rest
+// fire through JS-built modals/buttons (the emerald app keeps lists clean).
+assert.match(html, /data-action="save-annotation"/, 'annotation pass action should be in the static markup');
+assert.match(html, /data-action="refresh-monitoring"/, 'a refresh control should be in the static markup');
+
+for (const endpoint of [
+  '/api/embodied-platform/datasets',
+  '/api/embodied-platform/episodes',
+  '/api/embodied-platform/imports',
+  '/api/embodied-platform/annotation-tasks',
+  '/api/embodied-platform/training-jobs',
+  '/api/embodied-platform/models',
+  '/api/embodied-platform/simulation-jobs',
+  '/api/embodied-platform/deployments',
+  '/api/embodied-platform/learning-queue',
+  '/api/embodied-platform/monitoring/overview',
+  '/api/embodied-platform/audit-events',
+  '/api/embodied-platform/system/settings',
+]) {
+  assert.match(js, new RegExp(endpoint), `${endpoint} should be present in the API client`);
+}
+// New backend surfacing: QC + trained-ready sub-resources.
+assert.match(js, /\/qc`|datasetQcUrl/, 'QC sub-resource should be wired');
+assert.match(js, /trained-ready|datasetTrainedReadyUrl/, 'trained-ready sub-resource should be wired');
+assert.match(js, /function runDatasetQc/, 'a run-QC action should exist on the data module');
+assert.match(js, /function markTrainedReady/, 'a mark-trained-ready action should exist on the data module');
+assert.match(js, /detail\.reasons/, 'a failing trained-ready 409 should surface its reasons');
+
+// Live/offline/RBAC/validation invariants (preserved data layer).
+assert.match(js, /serviceWorker/, 'service worker/offline affordance should be wired');
+assert.match(js, /demo-state\.json/, 'JSON demo fallback should be used when API is unavailable');
+assert.match(js, /embodied\.signature/, 'live writes should require a signed principal');
+assert.doesNotMatch(js, /X-Embodied-Role': 'admin'|X-Embodied-Role": "admin"/, 'frontend should not hard-code admin writes');
+assert.match(js, /hashchange/, 'module navigation should restore deep links on hash changes');
+assert.match(js, /location\.hash/, 'module navigation should support hash deep links');
+assert.match(js, /localStorage/, 'offline demo writes should persist locally');
+assert.match(js, /button\.disabled = !state\.ready \|\| Boolean\(writeBlockReason\(action\)\)/, 'live read-only mode should disable primary write controls');
+assert.match(js, /textInput\(/, 'offline form writes should validate required text before mutating state');
+assert.match(js, /state\.ready/, 'actions should be gated until initial state is loaded');
+assert.match(js, /Promise\.allSettled/, 'one endpoint failure should not downgrade the whole app to demo mode');
+assert.match(js, /assertOfflineReference/, 'offline-only reference checks should not block fresh live writes');
+assert.match(js, /refreshState\(/, 'live writes should refresh canonical backend state after mutation');
+assert.match(js, /setFieldError/, 'field-level validation should render inline accessible errors');
+assert.match(js, /requireNewLearningIdentity/, 'offline learning queue should reject duplicate logical entries');
+assert.match(js, /Number\.isInteger/, 'numeric validation should require bounded integers');
+assert.match(js, /AbortController/, 'API reads and writes should have request timeouts');
+assert.match(js, /API_READ_TIMEOUT_MS/, 'API read timeout should be explicit');
+assert.match(js, /ACTION_ROLES/, 'frontend should gate live write buttons by backend role');
+assert.match(js, /roleAllowedForAction/, 'role-specific live write gating should be implemented');
+assert.match(js, /preserveLiveOnFailure/, 'live write refresh failures should not silently fall back to demo mode');
+assert.match(
+  js,
+  /case 'create-episode':[\s\S]*frame_count: numberInput\('episode-frames'[\s\S]*requireNewEpisodeIdentity/,
+  'episode frame validation should run before duplicate identity checks',
+);
+assert.doesNotMatch(js, /using local fallback/, 'live-read mode should not create volatile local rows for rejected writes');
+
+// Accessibility + responsive.
+assert.match(js, /ArrowRight/, 'tablist navigation should support keyboard arrow movement');
+assert.match(js, /aria-current/, 'active module navigation should expose accessible current state');
+assert.match(js, /data-label/, 'table cells should expose labels for collapsed/mobile rows');
+assert.match(html, /id="rail"[^>]*role="tablist"/, 'the rail container should be a tablist');
+assert.match(js, /role="tab"/, 'each rail item should be a tab');
+assert.match(js, /role', 'tabpanel'/, 'each module section should be a tabpanel');
+assert.match(html, /name="viewport"/, 'responsive viewport should be declared');
+assert.match(css, /@media \(max-width: 900px\)/, 'responsive tablet/mobile layout should be defined');
+assert.match(css, /@media \(max-width: 640px\)/, 'compact mobile layout should be defined');
+assert.match(css, /prefers-reduced-motion/, 'motion should be disabled under prefers-reduced-motion');
+
+// Login control (preserved /session flow).
+for (const id of ['login-toggle', 'login-form', 'login-actor', 'login-role', 'login-passcode', 'login-submit', 'principal-label', 'logout-btn']) {
+  assert.match(html, new RegExp(`id="${id}"`), `login control #${id} should exist`);
+}
+assert.match(html, /role="dialog"/, 'login form should be an accessible dialog');
+assert.match(js, /\/api\/embodied-platform\/session/, 'login should call the session endpoint');
+assert.match(js, /sessionStorage\.setItem\('embodied\.signature'/, 'login should store the signed principal signature');
+assert.match(js, /sessionStorage\.removeItem\('embodied\.signature'/, 'logout should clear the stored signature');
+assert.match(js, /submitLogin/, 'login submit handler should be wired');
+assert.match(js, /renderPrincipal/, 'header should reflect the signed-in principal');
+// Login deadlock fix: write-form locking must NOT disable the login inputs.
+assert.match(js, /\.module-panel input, \.module-panel select/, 'write-form locking must be scoped to module panels so login stays usable');
+assert.doesNotMatch(js, /querySelectorAll\('input, select'\)/, 'form-locking must not blanket-disable every input/select');
+
+// ---------------------------------------------------------------------------
+// §5  Monitoring instrument board + table fallback (preserved renderMonitoring).
+// ---------------------------------------------------------------------------
+for (const cls of ['.mon-board', '.mon-tile', '.mon-tile__value', '.mon-tile__bar', '.mon-gauge', '.mon-gauge__fill']) {
+  assert.match(css, new RegExp(cls.replace(/[.-]/g, '\\$&')), `monitoring board class ${cls} should be styled`);
+}
+assert.match(js, /id="monitoring-board"/, 'monitoring board mount should be created');
+assert.match(js, /id="monitoring-list"/, 'monitoring table fallback should be retained');
+assert.match(js, /renderMonitoring/, 'monitoring should render a visual board, not only a table');
+assert.match(js, /mon-tile mon-tile--/, 'monitoring metrics should render as semantic instrument tiles');
+assert.match(js, /mon-gauge__fill/, 'sim success rate should render as a gauge');
+assert.match(js, /sim_success_rate/, 'monitoring gauge should read sim_success_rate');
+assert.match(js, /MONITORING_TILE_KEYS[\s\S]*unknownEntries/, 'unknown monitoring metrics should fall back to the table');
+
+// ---------------------------------------------------------------------------
+// §6  PWA / cache-busting / service worker (emerald light + emerald accent).
+// ---------------------------------------------------------------------------
+assert.match(html, /<meta name="theme-color" content="#10b981">/, 'theme-color meta should be the emerald accent');
+assert.match(manifest, /"theme_color":\s*"#10b981"/, 'manifest theme_color should be emerald');
+assert.match(manifest, /"background_color":\s*"#f4f4f2"/, 'manifest background_color should be the warm-zinc surface');
+assert.match(manifest, /具身平台运营台/, 'PWA manifest should be localized');
+assert.match(manifest, /icon\.svg/, 'PWA manifest should include an install icon');
+assert.match(manifest, /maskable/, 'PWA manifest icon should support maskable surfaces');
+assert.match(icon, /#10b981/, 'PWA icon should carry the emerald brand accent');
+assert.doesNotMatch(icon, /#08110f|#34e0a1|#1f8f78|#2563eb/, 'PWA icon should not carry old dark-teal or Azure-blue fills');
+assert.match(fixture, /机器人单元/, 'demo fixture readable descriptions should be localized');
+
+const cssVersion = html.match(/embodied-platform\.css\?v=(\d+)/)?.[1];
+const jsVersion = html.match(/embodied-platform\.js\?v=(\d+)/)?.[1];
+const annoVersion = html.match(/annotation\.js\?v=(\d+)/)?.[1];
+assert.ok(cssVersion, 'CSS asset should be versioned to avoid stale caches');
+assert.ok(jsVersion, 'JS asset should be versioned to avoid stale caches');
+assert.ok(annoVersion, 'annotation engine asset should be versioned to avoid stale caches');
+assert.match(sw, /skipWaiting/, 'service worker should activate new versions promptly');
+assert.match(sw, /clients\.claim/, 'service worker should claim clients after activation');
+assert.match(sw, /caches\.delete/, 'service worker should clean old caches');
+assert.match(sw, /manifest\.webmanifest/, 'service worker should precache the manifest');
+assert.match(sw, /icon\.svg/, 'service worker should precache the PWA icon');
+assert.match(sw, new RegExp(`embodied-platform\\.css\\?v=${cssVersion}`), 'service worker CSS cache version should match index.html');
+assert.match(sw, new RegExp(`embodied-platform\\.js\\?v=${jsVersion}`), 'service worker JS cache version should match index.html');
+assert.match(sw, new RegExp(`annotation\\.js\\?v=${annoVersion}`), 'service worker should precache the annotation engine at the index.html version');
+
+// ---------------------------------------------------------------------------
+// §7  Annotation episode-viewer engine (Stage 3). The dark stage + scrubbable
+// timeline + inspector tabs are a separate engine script linked after the data
+// layer; assert it is wired, reads LIVE data, and avoids the shared-scope
+// `state` collision that would silently strand the viewer.
+// ---------------------------------------------------------------------------
+assert.match(html, /<script src="assets\/annotation\.js\?v=\d+">/, 'index.html should link the annotation engine after the data layer');
+// Load order: the engine reads the data layer's globals, so it must come AFTER.
+assert.ok(
+  html.indexOf('embodied-platform.js') < html.indexOf('annotation.js'),
+  'annotation.js must be linked after embodied-platform.js (it reads the shared data layer)',
+);
+// Collision guard: the engine must NOT redeclare a top-level `const state`
+// (the data layer owns that name in the shared classic-script scope) and must
+// be wrapped so its internals never leak. A regression here passes node --check
+// per-file but throws at runtime, stranding the whole viewer.
+assert.doesNotMatch(anno, /^\s*const state =/m, 'annotation engine must not redeclare the data layer top-level `const state`');
+assert.match(anno, /\(function [\w]*\(\)\s*\{[\s\S]*\}\(\)\);?\s*$/, 'annotation engine should be wrapped in an IIFE so its internals never leak/collide');
+// Live wiring: the queue is fed from state.data.annotation_tasks (mapped to
+// episodes) with the demo list as the empty/loading fallback.
+assert.match(anno, /state\.data\.annotation_tasks|state && state\.data/, 'the annotation queue should read live state.data.annotation_tasks');
+assert.match(anno, /function buildQueue/, 'a live-queue builder should map annotation_tasks to queue rows');
+assert.match(anno, /demoQueue/, 'the queue should fall back to the demo episode list when live data is empty');
+// The viewer engine surfaces: timeline render, segment list, scrub, playback.
+assert.match(anno, /function renderTimeline/, 'the timeline (segments/events/ticks) should be rendered');
+assert.match(anno, /function renderSegList/, 'the inspector segment list should be rendered');
+assert.match(anno, /function bindTrack/, 'the timeline should be scrubbable');
+assert.match(anno, /setInterval\(tick/, 'playback should be timer-driven so it always renders');
+// Save path: 通过 keeps the static data-action (single owner) and Enter routes
+// the SAME save through the preserved runAction, then advances the queue.
+assert.match(anno, /runAction\('save-annotation'\)/, 'the inspector pass/Enter should call the preserved save-annotation action');
+assert.match(anno, /function advanceQueue/, 'passing a segment should advance to the next queue item');
+assert.match(html, /data-action="save-annotation"/, 'the 通过 button keeps its static save-annotation hook (single save owner)');
+// Dynamic episode ids are server data now -> escaped before innerHTML.
+assert.match(anno, /<span class="mono">'\s*\+\s*esc\(epId\)/, 'the live episode id must be escaped before being written into the crumb');
+// Keyboard only fires while the annotation module is active and not in an input.
+assert.match(anno, /m-annotation'\)[\s\S]*classList\.contains\('on'\)/, 'annotation keyboard should only fire while the module is active');
+assert.match(anno, /tagName === 'TEXTAREA' \|\| e\.target\.tagName === 'INPUT'/, 'annotation keyboard should ignore typing in inputs/textareas');
+// Router/data-layer hooks the engine exposes (re-align on show, re-sync queue on load).
+assert.match(anno, /window\.annoOnShow/, 'the engine should expose annoOnShow for the router');
+assert.match(anno, /window\.annoSync/, 'the engine should expose annoSync so the live queue re-renders when state lands');
+assert.match(js, /if \(window\.annoSync\) window\.annoSync\(\)/, 'renderActive should re-sync the annotation queue when fresh state lands');
+assert.match(js, /window\.annoOnShow\(\)/, 'the router should re-align the annotation inspector when the tab becomes visible');
+// Dark media stage + timeline + inspector classes are styled (ported app.css).
+for (const cls of ['.anno', '.stagewrap', '.canvas', '.timeline', '.track', '.playhead', '.seg-block', '.ins-tab', '.q-item', '.vchip', '.seg-toggle']) {
+  assert.match(css, new RegExp(cls.replace(/[.-]/g, '\\$&')), `annotation viewer class ${cls} should be styled`);
+}
+// The success toggle + the annotation-context inputs that save-annotation reads
+// both live in the static inspector markup.
+assert.match(html, /id="successtoggle"/, 'the annotation success toggle should be in the static inspector');
+for (const id of ['annotation-dataset', 'annotation-episode', 'annotation-assignee', 'annotation-status']) {
+  assert.match(html, new RegExp(`id="${id}"`), `the save-annotation input #${id} should remain in the inspector`);
+}
+
+console.log('Embodied platform audit passed');
