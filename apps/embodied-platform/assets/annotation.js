@@ -26,7 +26,12 @@
   const toast = (text, warn) => { if (window.toast) window.toast(text, warn); };
   const flashSave = (msg) => { if (window.flashSave) window.flashSave(msg); };
 
-  const TOTAL = 240, FPS = 30;
+  // TOTAL/FPS are per-episode now (mutable): the synthetic demo keeps 240/30, a
+  // real-media episode reassigns these to media.frames/media.fps in selectEpisode.
+  // Every existing reference reads the live binding, so the synthetic path needs
+  // no edits — it just keeps the defaults below.
+  let TOTAL = 240, FPS = 30;
+  const SYN_TOTAL = 240, SYN_FPS = 30;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -77,7 +82,14 @@
 
   // Playback + view state (renamed from the ref's `state` to avoid colliding
   // with the data layer's top-level `const state`).
-  const player = { cur: 0, playing: false, speed: 1, sel: 'episode-000042', filter: 'all', tab: 'labels', activeSkill: 'approach', markIn: null };
+  const player = { cur: 0, playing: false, speed: 1, sel: 'episode-000042', filter: 'all', tab: 'labels', activeSkill: 'approach', markIn: null, media: null };
+
+  // Real-media episodes loaded from media/manifest.json at init (PREPENDED to the
+  // queue). Each carries a `.media` object {video,fps,frames,dataset,robot,task,
+  // gold,width,height}; selecting one enters MEDIA MODE (native <video> playback).
+  // Empty until the async fetch resolves — the synthetic demo is the fallback.
+  let mediaEpisodes = [];
+  const mediaById = (id) => mediaEpisodes.find((m) => m.id === id) || null;
 
   /* ----------------------------- live queue model -------------------------- */
   // Map live annotation_tasks to queue rows; fall back to the demo list when the
@@ -85,16 +97,22 @@
   function buildQueue() {
     const data = (typeof state !== 'undefined' && state && state.data) ? state.data : null;
     const tasks = data && Array.isArray(data.annotation_tasks) ? data.annotation_tasks : [];
-    if (!tasks.length) return demoQueue;
-    const episodes = data && Array.isArray(data.episodes) ? data.episodes : [];
-    return tasks.map((t) => {
-      const epId = t.episode_id || t.id || 'episode';
-      const ep = episodes.find((e) => e.episode_id === epId || e.id === epId);
-      const labels = Array.isArray(t.labels) ? t.labels : [];
-      const lastLabel = labels.length ? Math.max(...labels.map((l) => Number(l.end_frame) || 0)) : 0;
-      const frames = Number(ep && ep.frame_count) || t.label_count && lastLabel || lastLabel || TOTAL;
-      return { id: String(epId), status: BACKEND_STATUS[t.status] || 'review', frames };
-    });
+    // Real-media episodes are PREPENDED to whichever base queue is active (live
+    // tasks or the synthetic demo fallback) so they sit on top of 任务队列.
+    const base = (() => {
+      if (!tasks.length) return demoQueue;
+      const episodes = data && Array.isArray(data.episodes) ? data.episodes : [];
+      return tasks.map((t) => {
+        const epId = t.episode_id || t.id || 'episode';
+        const ep = episodes.find((e) => e.episode_id === epId || e.id === epId);
+        const labels = Array.isArray(t.labels) ? t.labels : [];
+        const lastLabel = labels.length ? Math.max(...labels.map((l) => Number(l.end_frame) || 0)) : 0;
+        const frames = Number(ep && ep.frame_count) || t.label_count && lastLabel || lastLabel || SYN_TOTAL;
+        return { id: String(epId), status: BACKEND_STATUS[t.status] || 'review', frames };
+      });
+    })();
+    const media = mediaEpisodes.map((m) => ({ id: m.id, status: BACKEND_STATUS[m.status] || 'review', frames: m.frames, media: m }));
+    return [...media, ...base];
   }
 
   /* --------------------------------- queue --------------------------------- */
@@ -130,23 +148,102 @@
   // built from an escaped string) — never raw-interpolated into innerHTML.
   function selectEpisode(epId) {
     player.sel = epId;
-    // Fresh episode starts with an EMPTY authored-segment set — no demo
-    // segments leak across episodes, and the pending mark-in is cleared.
+    // Fresh episode starts with an EMPTY authored-segment set — no segments
+    // leak across episodes, and the pending mark-in is cleared.
     segments = [];
     player.markIn = null;
+    segSeq = 0;
+    const media = mediaById(epId);
+    // Always pause + reset whatever was driving playback before switching so a
+    // running synthetic timer or a playing <video> never bleeds into the next
+    // episode (Req 6: clean media↔synthetic and media↔media resets).
+    setPlaying(false);
+    player.media = media;
+    if (media) enterMediaMode(media);
+    else enterSyntheticMode(epId);
     recomputeBoundaries();
-    const stageEp = $('#stage-ep');
-    if (stageEp) stageEp.textContent = epId;
-    const annoInput = $('#annotation-episode');
-    if (annoInput) annoInput.value = epId;
-    const crumb = $('#t-crumb');
-    if (crumb) crumb.innerHTML = 'warehouse-pick-v1 / <span class="mono">' + esc(epId) + '</span>';
     renderTimeline();
     renderSegList();
     renderActiveSkill();
     seek(0);
     renderQueue();
     flashSave('已切换片段');
+  }
+
+  // SYNTHETIC MODE — the original demo: TOTAL/FPS defaults, synthetic overlays
+  // visible, warehouse-pick crumb/res line restored (so switching BACK from a
+  // media episode never leaves stale media text behind).
+  function enterSyntheticMode(epId) {
+    TOTAL = SYN_TOTAL; FPS = SYN_FPS;
+    const vid = $('#real-frame'); if (vid) { try { vid.pause(); } catch (_) {} vid.removeAttribute('src'); vid.load && vid.load(); vid.style.display = 'none'; }
+    const fi = $('#frameimg'); if (fi) fi.style.display = '';
+    const bbox = $('#bbox'); if (bbox) bbox.style.display = $('.vchip[data-layer="bbox"]') && $('.vchip[data-layer="bbox"]').classList.contains('on') ? '' : 'none';
+    const grip = $('#grip'); if (grip) grip.style.display = $('.vchip[data-layer="grip"]') && $('.vchip[data-layer="grip"]').classList.contains('on') ? '' : 'none';
+    const grain = $('.grain'); if (grain) grain.style.display = '';
+    const stageEp = $('#stage-ep'); if (stageEp) stageEp.textContent = epId;
+    const res = $('.stage-top .res'); if (res) res.textContent = 'RGB · 640×480 · 30fps · 240f';
+    const annoDs = $('#annotation-dataset'); if (annoDs) annoDs.value = 'warehouse-pick-v1';
+    const annoEp = $('#annotation-episode'); if (annoEp) annoEp.value = epId;
+    const tot = $('.tl-read .tot'); if (tot) tot.textContent = '/' + TOTAL;
+    const crumb = $('#t-crumb');
+    if (crumb) crumb.innerHTML = 'warehouse-pick-v1 / <span class="mono">' + esc(epId) + '</span>';
+  }
+
+  // MEDIA MODE — drive playback from a native <video>. Per-episode TOTAL/FPS,
+  // hide the synthetic overlays, point #real-frame at the episode video, update
+  // the stage/crumb/save-context to the real dataset+episode, and (if present)
+  // load the gold reference segments onto the timeline.
+  function enterMediaMode(media) {
+    TOTAL = Number(media.frames) || SYN_TOTAL;
+    FPS = Number(media.fps) || SYN_FPS;
+    const fi = $('#frameimg'); if (fi) fi.style.display = 'none';
+    const grain = $('.grain'); if (grain) grain.style.display = 'none';
+    const bbox = $('#bbox'); if (bbox) bbox.style.display = 'none';
+    const grip = $('#grip'); if (grip) grip.style.display = 'none';
+    const vid = $('#real-frame');
+    if (vid) {
+      vid.style.display = '';
+      vid.playbackRate = player.speed;
+      if (vid.getAttribute('src') !== media.video) { vid.src = media.video; vid.load(); }
+      try { vid.currentTime = 0; } catch (_) {}
+    }
+    const stageEp = $('#stage-ep'); if (stageEp) stageEp.textContent = media.id;
+    const res = $('.stage-top .res');
+    if (res) res.textContent = `${media.width}×${media.height} · ${media.fps}fps · ${media.frames}f · ${media.dataset}`;
+    const annoDs = $('#annotation-dataset'); if (annoDs) annoDs.value = media.dataset;
+    const annoEp = $('#annotation-episode'); if (annoEp) annoEp.value = media.id;
+    const tot = $('.tl-read .tot'); if (tot) tot.textContent = '/' + TOTAL;
+    const crumb = $('#t-crumb');
+    if (crumb) crumb.innerHTML = esc(media.dataset) + ' / <span class="mono">' + esc(media.id) + '</span>';
+    // Reference segments: if media.gold, fetch + load as the starting segments so
+    // the annotator sees them on the timeline + seglist; else start from scratch.
+    if (media.gold) loadGoldSegments(media);
+  }
+
+  // Fetch the gold reference and map it to the authored-segment shape. The
+  // ORIGINAL skill_id is preserved on the segment (carried into the save
+  // payload) even when it isn't in the local SKILLS vocab — skillById only
+  // supplies a display name/color fallback. Guarded against a stale episode
+  // switch (only applies if this media episode is still selected).
+  function loadGoldSegments(media) {
+    fetch(media.gold).then((r) => (r.ok ? r.json() : [])).then((gold) => {
+      if (player.sel !== media.id || !Array.isArray(gold)) return;
+      segments = gold.map((g) => {
+        const sk = skillById(g.skill_id);
+        return {
+          id: `s${++segSeq}`,
+          name: sk.name,
+          color: sk.color,
+          skill_id: g.skill_id || sk.id,
+          start: Number(g.start_frame) || 0,
+          end: Number(g.end_frame) || 0,
+        };
+      });
+      recomputeBoundaries();
+      renderTimeline();
+      renderSegList();
+      render();
+    }).catch(() => {});
   }
 
   /* ------------------------------- timeline -------------------------------- */
@@ -159,9 +256,12 @@
         <span class="lab">${s.name}</span></div>`).join('');
     $('#lane-event').innerHTML = events.map((e) =>
       `<div class="ev-mark" data-frame="${e.frame}" title="${e.label} · 帧${e.frame}" style="left:${pct(e.frame)}%"></div>`).join('');
+    // One tick per second (FPS frames), major every two seconds — scales to the
+    // per-episode FPS/TOTAL so short real clips still get meaningful ticks.
     let ticks = '';
-    for (let f = 0; f <= TOTAL; f += 30) {
-      const maj = f % 60 === 0;
+    const step = Math.max(1, Math.round(FPS));
+    for (let f = 0; f <= TOTAL; f += step) {
+      const maj = f % (step * 2) === 0;
       ticks += `<div class="tick ${maj ? 'maj' : ''}" style="left:${pct(f)}%">${maj ? `<span class="n">${f}</span>` : ''}</div>`;
     }
     $('#ticks').innerHTML = ticks;
@@ -227,15 +327,19 @@
     if (rdTc) rdTc.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(1).padStart(4, '0')}`;
     const p = (f / TOTAL) * 100;
     const playhead = $('#playhead'); if (playhead) playhead.style.left = p + '%';
-    const [x, y, w, h] = bboxAt(f);
-    const bbox = $('#bbox'), grip = $('#grip');
-    if (bbox) bbox.style.cssText += `;left:${x}%;top:${y}%;width:${w}%;height:${h}%`;
-    if (grip) grip.style.cssText += `;left:${x + w / 2 - 2}%;top:${y - 4}%`;
+    // Synthetic-only stage decoration: the procedural bbox/grip + event glow.
+    // In media mode the real <video> is the frame, so we NEVER touch these.
+    if (!player.media) {
+      const [x, y, w, h] = bboxAt(f);
+      const bbox = $('#bbox'), grip = $('#grip');
+      if (bbox) bbox.style.cssText += `;left:${x}%;top:${y}%;width:${w}%;height:${h}%`;
+      if (grip) grip.style.cssText += `;left:${x + w / 2 - 2}%;top:${y - 4}%`;
+      const nearEv = events.some((e) => Math.abs(e.frame - fi) < 4);
+      if (bbox) bbox.style.borderColor = nearEv ? 'var(--danger)' : 'var(--acc)';
+    }
     const cur = curSeg(fi); const cs = cur ? cur.id : null;
     $$('#lane-seg .seg-block').forEach((b) => b.classList.toggle('sel', b.dataset.id === cs));
     $$('#seglist .seg-row').forEach((r) => r.classList.toggle('sel', r.dataset.id === cs));
-    const nearEv = events.some((e) => Math.abs(e.frame - fi) < 4);
-    if (bbox) bbox.style.borderColor = nearEv ? 'var(--danger)' : 'var(--acc)';
   }
 
   /* ------------------------------- playback -------------------------------- */
@@ -254,9 +358,27 @@
     const canvas = $('#canvas'); if (canvas) canvas.classList.toggle('playing', on);
     const playicon = $('#playicon'); if (playicon) playicon.setAttribute('d', on ? 'M7 5h3v14H7zM14 5h3v14h-3z' : 'M8 5v14l11-7z');
     clearInterval(timer);
+    // MEDIA MODE: the native <video> is the clock. Drive it directly and RETURN
+    // before the synthetic timer block so the timer + video never double-drive
+    // state.cur. The video's `timeupdate`/`ended` listeners (bound once in start)
+    // push state.cur back into render().
+    if (player.media) {
+      const vid = $('#real-frame');
+      if (vid) {
+        if (on) { if (player.cur >= TOTAL) { try { vid.currentTime = 0; } catch (_) {} } vid.play().catch(() => {}); }
+        else vid.pause();
+      }
+      return;
+    }
     if (on) { if (player.cur >= TOTAL) player.cur = 0; timer = setInterval(tick, 33); }
   }
-  function seek(f) { player.cur = clamp(f, 0, TOTAL); render(); }
+  function seek(f) {
+    player.cur = clamp(f, 0, TOTAL);
+    // MEDIA MODE: move the real <video> playhead. timeupdate will re-render, but
+    // render() now too so the readout/playhead update immediately on a paused seek.
+    if (player.media) { const vid = $('#real-frame'); if (vid) { try { vid.currentTime = player.cur / FPS; } catch (_) {} } }
+    render();
+  }
 
   /* --------------------------- keyframe stepping --------------------------- */
   // boundaries is recomputed from the LIVE authored segments on every mutation
@@ -398,10 +520,16 @@
     }
   }
   // Shared post-save step for Enter and the 通过 click: only advance + toast when
-  // the save actually wrote at least one authored segment.
+  // the save actually LANDED. Two honesty gates: (1) at least one authored
+  // segment exists (empty-segments save loud-no-ops in the data layer); (2) the
+  // save left no inline field error. runAction catches a FieldValidationError and
+  // RESOLVES, so without gate (2) an offline media save — whose dataset isn't in
+  // the demo data layer — would advance having written nothing. The error sets
+  // aria-invalid on the annotation field, which we detect here.
   function afterSave() {
     const labels = typeof window.annoCollectLabels === 'function' ? window.annoCollectLabels() : [];
     if (!labels.length) return;
+    if (document.querySelector('#m-annotation [aria-invalid="true"]')) return;
     toast('已通过 · 进入下一片段');
     advanceQueue();
   }
@@ -422,12 +550,19 @@
     on('#b-next', 'click', () => step(1));
     $$('#speed button').forEach((b) => b.addEventListener('click', () => {
       player.speed = +b.dataset.x; $$('#speed button').forEach((x) => x.classList.toggle('on', x === b));
+      // MEDIA MODE: the native <video> owns rate; the synthetic timer reads
+      // player.speed each tick so no extra work is needed there.
+      if (player.media) { const vid = $('#real-frame'); if (vid) vid.playbackRate = player.speed; }
     }));
     $$('.q-filter button').forEach((b) => b.addEventListener('click', () => {
       player.filter = b.dataset.filter; $$('.q-filter button').forEach((x) => x.classList.toggle('on', x === b)); renderQueue();
     }));
     $$('.vchip[data-layer]').forEach((b) => b.addEventListener('click', () => {
       b.classList.toggle('on');
+      // MEDIA MODE: the synthetic bbox/grip/frameimg overlays stay hidden behind
+      // the real <video>; the chip still toggles its .on state but we never
+      // re-show a synthetic overlay over real footage.
+      if (player.media) return;
       const layer = b.dataset.layer;
       if (layer === 'bbox') { const n = $('#bbox'); if (n) n.style.display = b.classList.contains('on') ? '' : 'none'; }
       if (layer === 'grip') { const n = $('#grip'); if (n) n.style.display = b.classList.contains('on') ? '' : 'none'; }
@@ -474,9 +609,51 @@
   }
 
   /* --------------------------------- init ---------------------------------- */
+  // Bind the native <video> clock ONCE. Each listener no-ops in synthetic mode
+  // (guarded by player.media) so they never fire while the timer drives — and we
+  // never rebind per episode (which would leak/double-fire).
+  function bindVideo() {
+    const vid = $('#real-frame');
+    if (!vid) return;
+    vid.addEventListener('timeupdate', () => {
+      if (!player.media) return;
+      player.cur = clamp(vid.currentTime * FPS, 0, TOTAL);
+      render();
+    });
+    vid.addEventListener('ended', () => {
+      if (!player.media) return;
+      setPlaying(false);
+    });
+  }
+
+  // Load real-media episodes from the manifest and PREPEND them to the queue.
+  // Additive + non-destructive: on success we re-render the queue (the synthetic
+  // demo stays as the fallback below them); on any failure we leave the queue
+  // exactly as-is. We do NOT auto-select a media item.
+  function loadMediaManifest() {
+    fetch('media/manifest.json').then((r) => (r.ok ? r.json() : null)).then((m) => {
+      const eps = m && Array.isArray(m.episodes) ? m.episodes : [];
+      mediaEpisodes = eps.map((e) => ({
+        id: e.id,
+        dataset: e.dataset,
+        robot: e.robot,
+        task: e.task,
+        fps: Number(e.fps) || 30,
+        frames: Number(e.frames) || 0,
+        width: Number(e.width) || 0,
+        height: Number(e.height) || 0,
+        video: e.video,
+        gold: e.gold || null,
+        status: e.status || 'review',
+      })).filter((e) => e.id && e.video);
+      if (mediaEpisodes.length) renderQueue();
+    }).catch(() => {});
+  }
+
   function start() {
     if (!$('#m-annotation')) return;
-    renderQueue(); renderTimeline(); renderSegList(); renderActiveSkill(); buildViews(); bind(); bindTabs(); bindTrack();
+    renderQueue(); renderTimeline(); renderSegList(); renderActiveSkill(); buildViews(); bind(); bindTabs(); bindTrack(); bindVideo();
+    loadMediaManifest();
     seek(0);
     const ink = $('#ins-ink');
     if (ink) {

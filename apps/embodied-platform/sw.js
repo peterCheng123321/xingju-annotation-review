@@ -1,12 +1,13 @@
-const CACHE = 'embodied-platform-v16';
+const CACHE = 'embodied-platform-v17';
 const ASSETS = [
   './index.html',
-  './assets/embodied-platform.css?v=16',
-  './assets/embodied-platform.js?v=16',
-  './assets/annotation.js?v=16',
+  './assets/embodied-platform.css?v=17',
+  './assets/embodied-platform.js?v=17',
+  './assets/annotation.js?v=17',
   './assets/manifest.webmanifest',
   './assets/icon.svg',
   './fixtures/demo-state.json',
+  './media/manifest.json',
 ];
 
 self.addEventListener('install', (event) => {

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap">
-<link rel="stylesheet" href="assets/embodied-platform.css?v=16">
+<link rel="stylesheet" href="assets/embodied-platform.css?v=17">
 </head>
 <body>
 <div class="app">
@@ -137,13 +137,17 @@
               <button class="vchip" data-layer="depth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17 10 7l4 6 2-3 4 7Z"></path></svg>深度</button>
             </div>
             <div class="canvas" id="canvas">
+              <!-- Real-media frame: shown in MEDIA MODE (a selected manifest episode),
+                   hidden by default. Drives playback natively; fills the frame box
+                   over the synthetic overlays. Same-origin (media/... under /app). -->
+              <video id="real-frame" playsinline muted preload="metadata" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;display:none;z-index:2"></video>
               <div class="frame-img" id="frameimg">
                 <div class="grain"></div>
                 <div class="frame-cap">RGB · 帧 <b id="cap-frame">000</b> / 240</div>
                 <div class="bbox" id="bbox" data-label="bin · 0.97"><span class="gh tl"></span><span class="gh tr"></span><span class="gh bl"></span><span class="gh br"></span></div>
                 <div class="grip" id="grip"></div>
               </div>
-              <div class="play-pulse" id="playpulse"><button id="bigplay" title="播放 (空格)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg></button></div>
+              <div class="play-pulse" id="playpulse" style="z-index:3"><button id="bigplay" title="播放 (空格)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg></button></div>
             </div>
             <div class="timeline">
               <div class="tl-ctrl">
@@ -224,7 +228,7 @@
 
 <div class="toast" id="toast"><span class="d"></span><span id="toast-text">已保存</span></div>
 
-<script src="assets/embodied-platform.js?v=16"></script>
-<script src="assets/annotation.js?v=16"></script>
+<script src="assets/embodied-platform.js?v=17"></script>
+<script src="assets/annotation.js?v=17"></script>
 </body>
 </html>

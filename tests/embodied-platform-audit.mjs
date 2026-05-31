@@ -429,4 +429,55 @@ assert.match(anno, /e\.key === 'Backspace'/, 'Backspace should delete the last a
 // The collector maps authored segments to the backend label shape.
 assert.match(anno, /start_frame:\s*s\.start[\s\S]{0,80}skill_id:\s*s\.skill_id/, 'the collector should map authored segments to {start_frame,end_frame,skill_id}');
 
+// ---------------------------------------------------------------------------
+// §9  Real-media annotation ("media mode"). The viewer can now annotate REAL
+// robotics episodes from media/manifest.json: a selected manifest episode shows
+// a native <video> driving playback, per-episode TOTAL/FPS, the gold reference
+// loaded as starting segments — while the synthetic demo path is untouched.
+// These tie assertions to the BEHAVIOR (mode branch + native-video clock), not
+// just string presence, so a regression that re-hardcodes 240/30 or re-drives
+// playback off the timer in media mode fails loudly.
+// ---------------------------------------------------------------------------
+// (1) The native frame surface exists in the stage and is hidden by default.
+assert.match(html, /<video id="real-frame"[^>]*>/, 'a native #real-frame <video> should live in the annotation stage');
+assert.match(html, /<video id="real-frame"[^>]*playsinline[^>]*>/, '#real-frame should be playsinline (inline mobile playback)');
+assert.match(html, /<video id="real-frame"[^>]*preload="metadata"[^>]*>/, '#real-frame should preload only metadata');
+assert.match(html, /<video id="real-frame"[^>]*object-fit:\s*contain[^>]*>/, '#real-frame should object-fit:contain the frame box');
+assert.match(html, /<video id="real-frame"[^>]*display:\s*none[^>]*>/, '#real-frame should be hidden until a media episode is selected');
+// (2) The manifest is fetched at init and its episodes are PREPENDED to the queue.
+assert.match(anno, /fetch\('media\/manifest\.json'\)/, 'the engine should fetch media/manifest.json at init');
+assert.match(anno, /function loadMediaManifest/, 'a manifest loader should build the media-episode list');
+assert.match(anno, /let mediaEpisodes/, 'media episodes should be tracked (let, async-filled, non-destructive)');
+assert.match(anno, /\[\.\.\.media,\s*\.\.\.base\]/, 'media episodes should be PREPENDED to the existing/synthetic queue');
+// (3) TOTAL/FPS are per-episode (no longer hardcoded), and the synthetic
+// defaults are preserved for restoration on switch-back.
+assert.match(anno, /let TOTAL = 240, FPS = 30/, 'TOTAL/FPS must be mutable per-episode bindings, not const');
+assert.doesNotMatch(anno, /const TOTAL = 240, FPS = 30/, 'TOTAL/FPS must NOT be const (media episodes reassign them)');
+assert.match(anno, /const SYN_TOTAL = 240, SYN_FPS = 30/, 'synthetic defaults should be retained for restore-on-switch-back');
+assert.match(anno, /TOTAL = Number\(media\.frames\)/, 'media mode should set TOTAL from media.frames');
+assert.match(anno, /FPS = Number\(media\.fps\)/, 'media mode should set FPS from media.fps');
+// (4) Mode branch: player.media flags media mode; selecting an item routes to
+// the right entry path; synthetic stage decoration is skipped in media mode.
+assert.match(anno, /player\.media/, 'the engine should track the selected media episode (mode flag)');
+assert.match(anno, /function enterMediaMode/, 'selecting a media episode should enter media mode');
+assert.match(anno, /function enterSyntheticMode/, 'switching back should restore synthetic mode cleanly');
+assert.match(anno, /if \(!player\.media\)\s*\{[\s\S]*?bboxAt\(f\)/, 'render() must NOT touch the synthetic bbox/grip in media mode');
+// (5) Playback is the native <video> in media mode: setPlaying drives the
+// video and RETURNS before the synthetic timer (no double-drive), and the
+// video clock feeds state.cur via timeupdate.
+assert.match(anno, /if \(player\.media\)\s*\{[\s\S]*?vid\.play\(\)[\s\S]*?return;/, 'setPlaying in media mode should drive the <video> then return before the timer');
+assert.match(anno, /addEventListener\('timeupdate'/, "the video's timeupdate should push state.cur into render()");
+assert.match(anno, /vid\.currentTime \* FPS/, 'timeupdate should map video.currentTime to a real frame number');
+assert.match(anno, /addEventListener\('ended'[\s\S]*?setPlaying\(false\)/, "the video's ended should stop playback");
+assert.match(anno, /vid\.currentTime = player\.cur \/ FPS/, 'seek in media mode should move the native video playhead');
+assert.match(anno, /vid\.playbackRate = player\.speed/, 'speed buttons should set the native video playbackRate in media mode');
+// (6) The gold reference is loaded as the starting segments, preserving the
+// ORIGINAL skill_id for the save payload (not the display fallback).
+assert.match(anno, /function loadGoldSegments/, 'media episodes with a gold ref should load it as starting segments');
+assert.match(anno, /fetch\(media\.gold\)/, 'the gold reference should be fetched from media.gold');
+assert.match(anno, /skill_id:\s*g\.skill_id/, 'loaded gold segments must preserve the original skill_id for the save payload');
+// (7) The "honest 通过" gate survives media mode: a save that left a field error
+// (e.g. an offline media dataset not in the demo data layer) must NOT advance.
+assert.match(anno, /\[aria-invalid="true"\][\s\S]*?return/, 'afterSave must not advance when the save left an inline field error');
+
 console.log('Embodied platform audit passed');

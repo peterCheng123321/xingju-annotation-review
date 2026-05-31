@@ -1,0 +1,33 @@
+{
+  "note": "Real robotics episodes (video) sourced from HuggingFace LeRobot datasets, for live annotation in the viewer.",
+  "episodes": [
+    {
+      "id": "droid-ep0",
+      "dataset": "lerobot/droid_100",
+      "robot": "Franka Emika Panda",
+      "task": "把笔放进锅里 / Put the marker in the pot",
+      "camera": "exterior_image_1_left",
+      "fps": 15,
+      "frames": 167,
+      "width": 320,
+      "height": 180,
+      "video": "media/droid-ep0/video.mp4",
+      "gold": "media/droid-ep0/gold.json",
+      "gripper": "media/droid-ep0/gripper.json",
+      "status": "review"
+    },
+    {
+      "id": "xarm-ep0",
+      "dataset": "lerobot/xarm_lift_medium",
+      "robot": "xArm",
+      "task": "抬起方块 / Lift the cube",
+      "camera": "observation.image",
+      "fps": 15,
+      "frames": 26,
+      "width": 320,
+      "height": 320,
+      "video": "media/xarm-ep0/video.mp4",
+      "status": "open"
+    }
+  ]
+}
