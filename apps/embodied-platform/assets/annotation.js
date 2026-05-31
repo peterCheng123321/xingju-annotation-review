@@ -84,7 +84,7 @@
 
   // Playback + view state (renamed from the ref's `state` to avoid colliding
   // with the data layer's top-level `const state`).
-  const player = { cur: 0, playing: false, speed: 1, sel: 'episode-000042', filter: 'all', tab: 'labels', activeSkill: 'approach', markIn: null, media: null };
+  const player = { cur: 0, playing: false, speed: 1, sel: 'episode-000042', filter: 'all', tab: 'labels', activeSkill: 'approach', markIn: null, media: null, frameMode: false };
 
   // Real-media episodes loaded from media/manifest.json at init (PREPENDED to the
   // queue). Each carries a `.media` object {video,fps,frames,dataset,robot,task,
@@ -92,6 +92,14 @@
   // Empty until the async fetch resolves — the synthetic demo is the fallback.
   let mediaEpisodes = [];
   const mediaById = (id) => mediaEpisodes.find((m) => m.id === id) || null;
+  // Frame-sequence helpers: a media episode with a framesDir is annotated frame-by-
+  // frame from extracted images (f000.jpg .. f{frames-1}.jpg) instead of <video> —
+  // frame-accurate and codec-independent (renders in any browser, incl. headless).
+  const framePath = (media, idx) => `${media.framesDir}/f${String(idx).padStart(3, '0')}.jpg`;
+  function preloadFrames(media) {
+    if (!media || !media.framesDir) return;
+    for (let i = 0; i < media.frames; i++) { const im = new Image(); im.src = framePath(media, i); }
+  }
 
   /* ----------------------------- live queue model -------------------------- */
   // Map live annotation_tasks to queue rows; fall back to the demo list when the
@@ -213,7 +221,9 @@
   // the synthetic default.
   function enterSyntheticMode(epId, frames) {
     TOTAL = Number(frames) || SYN_TOTAL; FPS = SYN_FPS;
+    player.frameMode = false;
     const vid = $('#real-frame'); if (vid) { try { vid.pause(); } catch (_) {} vid.removeAttribute('src'); vid.load && vid.load(); vid.style.display = 'none'; }
+    const rfImg = $('#real-frame-img'); if (rfImg) { rfImg.style.display = 'none'; rfImg.removeAttribute('src'); }
     const fi = $('#frameimg'); if (fi) fi.style.display = '';
     const bbox = $('#bbox'); if (bbox) bbox.style.display = $('.vchip[data-layer="bbox"]') && $('.vchip[data-layer="bbox"]').classList.contains('on') ? '' : 'none';
     const grip = $('#grip'); if (grip) grip.style.display = $('.vchip[data-layer="grip"]') && $('.vchip[data-layer="grip"]').classList.contains('on') ? '' : 'none';
@@ -239,11 +249,24 @@
     const bbox = $('#bbox'); if (bbox) bbox.style.display = 'none';
     const grip = $('#grip'); if (grip) grip.style.display = 'none';
     const vid = $('#real-frame');
-    if (vid) {
-      vid.style.display = '';
-      vid.playbackRate = player.speed;
-      if (vid.getAttribute('src') !== media.video) { vid.src = media.video; vid.load(); }
-      try { vid.currentTime = 0; } catch (_) {}
+    const img = $('#real-frame-img');
+    if (media.framesDir) {
+      // FRAME-SEQUENCE mode: timer-driven <img> at the playhead. Renders in any
+      // browser (no video decoder needed) and is frame-accurate for labeling.
+      player.frameMode = true;
+      if (vid) { try { vid.pause(); } catch (_) {} vid.style.display = 'none'; }
+      if (img) { img.style.display = ''; img.src = framePath(media, 0); }
+      preloadFrames(media);
+    } else {
+      // VIDEO mode: the native <video> is the clock (used where a decoder exists).
+      player.frameMode = false;
+      if (img) img.style.display = 'none';
+      if (vid) {
+        vid.style.display = '';
+        vid.playbackRate = player.speed;
+        if (vid.getAttribute('src') !== media.video) { vid.src = media.video; vid.load(); }
+        try { vid.currentTime = 0; } catch (_) {}
+      }
     }
     const stageEp = $('#stage-ep'); if (stageEp) stageEp.textContent = media.id;
     const res = $('.stage-top .res');
@@ -365,8 +388,13 @@
     if (rdTc) rdTc.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(1).padStart(4, '0')}`;
     const p = (f / TOTAL) * 100;
     const playhead = $('#playhead'); if (playhead) playhead.style.left = p + '%';
+    // FRAME-SEQUENCE media: show the extracted frame image at the playhead.
+    if (player.frameMode && player.media) {
+      const img = $('#real-frame-img');
+      if (img) { const src = framePath(player.media, clamp(fi, 0, TOTAL - 1)); if (img.getAttribute('src') !== src) img.src = src; }
+    }
     // Synthetic-only stage decoration: the procedural bbox/grip + event glow.
-    // In media mode the real <video> is the frame, so we NEVER touch these.
+    // In media mode the real frame (video or image) is the stage, so we NEVER touch these.
     if (!player.media) {
       const [x, y, w, h] = bboxAt(f);
       const bbox = $('#bbox'), grip = $('#grip');
@@ -400,7 +428,7 @@
     // before the synthetic timer block so the timer + video never double-drive
     // state.cur. The video's `timeupdate`/`ended` listeners (bound once in start)
     // push state.cur back into render().
-    if (player.media) {
+    if (player.media && !player.frameMode) {
       const vid = $('#real-frame');
       if (vid) {
         if (on) { if (player.cur >= TOTAL) { try { vid.currentTime = 0; } catch (_) {} } vid.play().catch(() => {}); }
@@ -408,13 +436,15 @@
       }
       return;
     }
+    // Synthetic AND frame-sequence media both use the timer clock (render() updates
+    // the synthetic bbox or the frame <img> respectively).
     if (on) { if (player.cur >= TOTAL) player.cur = 0; timer = setInterval(tick, 33); }
   }
   function seek(f) {
     player.cur = clamp(f, 0, TOTAL);
     // MEDIA MODE: move the real <video> playhead. timeupdate will re-render, but
     // render() now too so the readout/playhead update immediately on a paused seek.
-    if (player.media) { const vid = $('#real-frame'); if (vid) { try { vid.currentTime = player.cur / FPS; } catch (_) {} } }
+    if (player.media && !player.frameMode) { const vid = $('#real-frame'); if (vid) { try { vid.currentTime = player.cur / FPS; } catch (_) {} } }
     render();
   }
 
@@ -613,7 +643,7 @@
       player.speed = +b.dataset.x; $$('#speed button').forEach((x) => x.classList.toggle('on', x === b));
       // MEDIA MODE: the native <video> owns rate; the synthetic timer reads
       // player.speed each tick so no extra work is needed there.
-      if (player.media) { const vid = $('#real-frame'); if (vid) vid.playbackRate = player.speed; }
+      if (player.media && !player.frameMode) { const vid = $('#real-frame'); if (vid) vid.playbackRate = player.speed; }
     }));
     $$('.q-filter button').forEach((b) => b.addEventListener('click', () => {
       player.filter = b.dataset.filter; $$('.q-filter button').forEach((x) => x.classList.toggle('on', x === b)); renderQueue();
@@ -675,12 +705,12 @@
     const vid = $('#real-frame');
     if (!vid) return;
     vid.addEventListener('timeupdate', () => {
-      if (!player.media) return;
+      if (!player.media || player.frameMode) return;
       player.cur = clamp(vid.currentTime * FPS, 0, TOTAL);
       render();
     });
     vid.addEventListener('ended', () => {
-      if (!player.media) return;
+      if (!player.media || player.frameMode) return;
       setPlaying(false);
     });
   }
@@ -702,9 +732,10 @@
         width: Number(e.width) || 0,
         height: Number(e.height) || 0,
         video: e.video,
+        framesDir: e.framesDir || null,
         gold: e.gold || null,
         status: e.status || 'review',
-      })).filter((e) => e.id && e.video);
+      })).filter((e) => e.id && (e.video || e.framesDir));
       if (mediaEpisodes.length) renderQueue();
     }).catch(() => {});
   }

@@ -462,10 +462,12 @@ assert.match(anno, /player\.media/, 'the engine should track the selected media 
 assert.match(anno, /function enterMediaMode/, 'selecting a media episode should enter media mode');
 assert.match(anno, /function enterSyntheticMode/, 'switching back should restore synthetic mode cleanly');
 assert.match(anno, /if \(!player\.media\)\s*\{[\s\S]*?bboxAt\(f\)/, 'render() must NOT touch the synthetic bbox/grip in media mode');
-// (5) Playback is the native <video> in media mode: setPlaying drives the
-// video and RETURNS before the synthetic timer (no double-drive), and the
-// video clock feeds state.cur via timeupdate.
-assert.match(anno, /if \(player\.media\)\s*\{[\s\S]*?vid\.play\(\)[\s\S]*?return;/, 'setPlaying in media mode should drive the <video> then return before the timer');
+// (5) Playback in VIDEO media mode is the native <video>: setPlaying drives the
+// video and RETURNS before the synthetic/frame timer (no double-drive), and the
+// video clock feeds state.cur via timeupdate. FRAME-SEQUENCE media (and synthetic)
+// use the timer instead (asserted in §11), so the video path is guarded by
+// `!player.frameMode`.
+assert.match(anno, /if \(player\.media && !player\.frameMode\)\s*\{[\s\S]*?vid\.play\(\)[\s\S]*?return;/, 'setPlaying in VIDEO media mode should drive the <video> then return before the timer');
 assert.match(anno, /addEventListener\('timeupdate'/, "the video's timeupdate should push state.cur into render()");
 assert.match(anno, /vid\.currentTime \* FPS/, 'timeupdate should map video.currentTime to a real frame number');
 assert.match(anno, /addEventListener\('ended'[\s\S]*?setPlaying\(false\)/, "the video's ended should stop playback");
@@ -479,6 +481,16 @@ assert.match(anno, /skill_id:\s*g\.skill_id/, 'loaded gold segments must preserv
 // (7) The "honest 通过" gate survives media mode: a save that left a field error
 // (e.g. an offline media dataset not in the demo data layer) must NOT advance.
 assert.match(anno, /\[aria-invalid="true"\][\s\S]*?return/, 'afterSave must not advance when the save left an inline field error');
+
+// (8) FRAME-SEQUENCE media mode: an episode with a framesDir is annotated from
+// extracted frame images (codec-independent — renders in any browser) driven by
+// the timer, not the <video>. This is the path the demo records.
+assert.match(anno, /framesDir:\s*e\.framesDir/, 'the manifest loader should carry framesDir onto media episodes');
+assert.match(anno, /const framePath = \(media, idx\)/, 'a framePath helper should build f000.jpg.. paths under framesDir');
+assert.match(anno, /if \(media\.framesDir\)\s*\{[\s\S]*?player\.frameMode = true/, 'enterMediaMode should select FRAME mode when the episode has a framesDir');
+assert.match(anno, /player\.frameMode && player\.media[\s\S]*?real-frame-img[\s\S]*?framePath/, 'render() must update the frame <img> at the playhead in frame mode');
+assert.match(anno, /real-frame-img/, 'index/engine should reference the frame-image element');
+assert.match(html, /id="real-frame-img"/, 'the stage must contain the frame-sequence <img> element');
 
 // ---------------------------------------------------------------------------
 // §10  Code-review findings #1–#6 (annotation viewer correctness). These pin the

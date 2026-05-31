@@ -12,6 +12,7 @@
       "width": 320,
       "height": 180,
       "video": "media/droid-ep0/video.mp4",
+      "framesDir": "media/droid-ep0/frames",
       "gold": "media/droid-ep0/gold.json",
       "gripper": "media/droid-ep0/gripper.json",
       "status": "review"
@@ -27,6 +28,7 @@
       "width": 320,
       "height": 320,
       "video": "media/xarm-ep0/video.mp4",
+      "framesDir": "media/xarm-ep0/frames",
       "status": "open"
     }
   ]
