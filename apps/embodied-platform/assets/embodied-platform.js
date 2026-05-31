@@ -932,16 +932,22 @@ async function runAction(action) {
       case 'save-annotation': {
         const datasetId = textInput('annotation-dataset', '标注数据集');
         const episodeId = textInput('annotation-episode', '标注片段');
+        // Labels are the REAL user-authored trajectory segments, collected from
+        // the annotation viewer (I/O marks + number-key skills) through the
+        // window.annoCollectLabels bridge — not a hardcoded demo constant.
+        const labels = (typeof window.annoCollectLabels === 'function' ? window.annoCollectLabels() : []);
+        // Zero authored segments -> loud no-op: a FieldValidationError lands in the
+        // shared catch (sets the inline field error + status) and we never write.
+        if (labels.length === 0) {
+          throw new FieldValidationError('annotation-episode', '请先用 I/O 标记至少一个分段');
+        }
         const payload = {
           dataset_id: datasetId,
           episode_id: episodeId,
           task_type: 'trajectory_segment',
           assignee: textInput('annotation-assignee', '负责人'),
           status: value('annotation-status'),
-          labels: [
-            { start_frame: 0, end_frame: 64, skill_id: 'approach' },
-            { start_frame: 65, end_frame: 140, skill_id: 'grasp' },
-          ],
+          labels,
         };
         assertOfflineReference(liveWrite, () => requireEpisodeInDataset(datasetId, episodeId));
         if (liveWrite) {

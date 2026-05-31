@@ -30,14 +30,21 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
 
-  // Synthetic, design-fixed segment/event/bbox keyframes — the stage is a
-  // synthetic frame viewer (no real video backend), kept verbatim from the ref.
-  const segments = [
-    { id: 'approach', name: '接近', start: 0,   end: 78,  color: 'var(--seg-a)' },
-    { id: 'grasp',    name: '抓取', start: 78,  end: 138, color: 'var(--seg-b)' },
-    { id: 'lift',     name: '抬起', start: 138, end: 188, color: 'var(--seg-c)' },
-    { id: 'place',    name: '放置', start: 188, end: 240, color: 'var(--seg-d)' },
+  // Skill VOCABULARY only (id/name/color), keyed by number keys 1-4. These are
+  // no longer pre-filled segments — they are the palette a labeler authors with.
+  const SKILLS = [
+    { id: 'approach', name: '接近', color: 'var(--seg-a)' },
+    { id: 'grasp',    name: '抓取', color: 'var(--seg-b)' },
+    { id: 'lift',     name: '抬起', color: 'var(--seg-c)' },
+    { id: 'place',    name: '放置', color: 'var(--seg-d)' },
   ];
+  const skillById = (id) => SKILLS.find((s) => s.id === id) || SKILLS[0];
+  // User-authored trajectory segments — MUTABLE, seeded empty per episode. Each
+  // committed segment carries {start,end,skill_id} plus the vocab name/color/id
+  // so the existing renderers (which read s.name/s.color/s.id) work unchanged.
+  let segments = [];
+  // Synthetic event + bbox keyframes — stage decoration only (no real video
+  // backend), kept verbatim from the ref; not authored data.
   const events = [{ frame: 165, type: 'slip', label: '滑移恢复' }];
   const bboxKf = [
     [0,   58, 56, 26, 30],
@@ -70,7 +77,7 @@
 
   // Playback + view state (renamed from the ref's `state` to avoid colliding
   // with the data layer's top-level `const state`).
-  const player = { cur: 0, playing: false, speed: 1, sel: 'episode-000042', filter: 'all', tab: 'labels' };
+  const player = { cur: 0, playing: false, speed: 1, sel: 'episode-000042', filter: 'all', tab: 'labels', activeSkill: 'approach', markIn: null };
 
   /* ----------------------------- live queue model -------------------------- */
   // Map live annotation_tasks to queue rows; fall back to the demo list when the
@@ -123,12 +130,20 @@
   // built from an escaped string) — never raw-interpolated into innerHTML.
   function selectEpisode(epId) {
     player.sel = epId;
+    // Fresh episode starts with an EMPTY authored-segment set — no demo
+    // segments leak across episodes, and the pending mark-in is cleared.
+    segments = [];
+    player.markIn = null;
+    recomputeBoundaries();
     const stageEp = $('#stage-ep');
     if (stageEp) stageEp.textContent = epId;
     const annoInput = $('#annotation-episode');
     if (annoInput) annoInput.value = epId;
     const crumb = $('#t-crumb');
     if (crumb) crumb.innerHTML = 'warehouse-pick-v1 / <span class="mono">' + esc(epId) + '</span>';
+    renderTimeline();
+    renderSegList();
+    renderActiveSkill();
     seek(0);
     renderQueue();
     flashSave('已切换片段');
@@ -162,6 +177,10 @@
   function renderSegList() {
     const mount = $('#seglist');
     if (!mount) return;
+    if (!segments.length) {
+      mount.innerHTML = '<div class="seg-empty">按 I 设入点、O 设出点（或 1-4 切技能）以新建分段</div>';
+      return;
+    }
     mount.innerHTML = segments.map((s) => {
       const dur = ((s.end - s.start) / FPS).toFixed(1);
       return `<div class="seg-row" data-id="${s.id}">
@@ -189,6 +208,16 @@
   }
   function curSeg(f) { return segments.find((s) => f >= s.start && f < s.end) || segments[segments.length - 1]; }
 
+  // Active-skill readout — the labeler's current pen color/skill. Shown in the
+  // segment-list header so number-key changes are visible without new heavy UI.
+  function renderActiveSkill() {
+    const head = $('#seglist-skill');
+    if (!head) return;
+    const sk = skillById(player.activeSkill);
+    const mark = player.markIn != null ? ` · 入点 帧${player.markIn}` : '';
+    head.innerHTML = `<span class="dot" style="background:${sk.color}"></span>当前技能 ${esc(sk.name)} (${esc(player.activeSkill)})${esc(mark)}`;
+  }
+
   function render() {
     const f = player.cur, fi = Math.round(f);
     const rdFrame = $('#rd-frame'); if (rdFrame) rdFrame.textContent = String(fi).padStart(3, '0');
@@ -202,7 +231,7 @@
     const bbox = $('#bbox'), grip = $('#grip');
     if (bbox) bbox.style.cssText += `;left:${x}%;top:${y}%;width:${w}%;height:${h}%`;
     if (grip) grip.style.cssText += `;left:${x + w / 2 - 2}%;top:${y - 4}%`;
-    const cs = curSeg(fi).id;
+    const cur = curSeg(fi); const cs = cur ? cur.id : null;
     $$('#lane-seg .seg-block').forEach((b) => b.classList.toggle('sel', b.dataset.id === cs));
     $$('#seglist .seg-row').forEach((r) => r.classList.toggle('sel', r.dataset.id === cs));
     const nearEv = events.some((e) => Math.abs(e.frame - fi) < 4);
@@ -230,11 +259,65 @@
   function seek(f) { player.cur = clamp(f, 0, TOTAL); render(); }
 
   /* --------------------------- keyframe stepping --------------------------- */
-  const boundaries = [...new Set(segments.flatMap((s) => [s.start, s.end]))].sort((a, b) => a - b);
+  // boundaries is recomputed from the LIVE authored segments on every mutation
+  // (commit / delete / episode switch) so ← / → keyframe stepping never reads a
+  // stale snapshot. Always includes the timeline ends so stepping still works
+  // with zero authored segments.
+  let boundaries = [0, TOTAL];
+  function recomputeBoundaries() {
+    boundaries = [...new Set([0, TOTAL, ...segments.flatMap((s) => [s.start, s.end])])].sort((a, b) => a - b);
+  }
+  recomputeBoundaries();
   function step(dir) {
     const f = Math.round(player.cur);
     if (dir < 0) { const prev = [...boundaries].reverse().find((b) => b < f); seek(prev ?? 0); }
     else { const nxt = boundaries.find((b) => b > f); seek(nxt ?? TOTAL); }
+  }
+
+  /* ----------------------- keyboard-first segment authoring ---------------- */
+  let segSeq = 0;
+  // Number key -> active skill. Reflects in the seglist header readout.
+  function setActiveSkill(skillId) {
+    if (!SKILLS.some((s) => s.id === skillId)) return;
+    player.activeSkill = skillId;
+    renderActiveSkill();
+    flashSave('技能 · ' + skillById(skillId).name);
+  }
+  // I: set mark-in at the current frame.
+  function markInHere() {
+    player.markIn = Math.round(player.cur);
+    renderActiveSkill();
+    toast('已设入点 @帧 ' + player.markIn);
+  }
+  // Commit a {start,end,skill_id} segment from markIn -> cur for the active
+  // skill. Requires markIn set and start < end (else warn-toast, no commit).
+  // Carries the vocab name/color/id so the existing renderers work unchanged;
+  // clears markIn; recomputes boundaries; re-renders timeline + seg list.
+  function commitSegment() {
+    if (player.markIn == null) { toast('请先按 I 设入点', true); return; }
+    const cur = Math.round(player.cur);
+    const start = Math.min(player.markIn, cur);
+    const end = Math.max(player.markIn, cur);
+    if (start >= end) { toast('入点与出点不能相同，分段无效', true); return; }
+    const sk = skillById(player.activeSkill);
+    segments.push({ id: `s${++segSeq}`, name: sk.name, color: sk.color, skill_id: player.activeSkill, start, end });
+    player.markIn = null;
+    recomputeBoundaries();
+    renderTimeline();
+    renderSegList();
+    renderActiveSkill();
+    render();
+    flashSave(`已添加分段 · ${sk.name} 帧${start}-${end}`);
+  }
+  // Backspace: delete the LAST authored segment (rapid-labeling recovery).
+  function deleteLastSegment() {
+    if (!segments.length) { toast('暂无可删除的分段', true); return; }
+    const removed = segments.pop();
+    recomputeBoundaries();
+    renderTimeline();
+    renderSegList();
+    render();
+    flashSave(`已删除分段 · ${removed.name}`);
   }
 
   /* ------------------------------ scrub on track --------------------------- */
@@ -305,12 +388,22 @@
     const passBtn = $('#b-pass');
     // Route through the same runAction the delegated click uses; keeps RBAC +
     // validation + live/offline branching identical to every other write.
+    // runAction swallows a FieldValidationError (the empty-segments guard) and
+    // still RESOLVES, so advance + the "passed" toast are gated on real authored
+    // labels — an empty-segments Enter is a loud no-op, not a silent advance.
     if (passBtn && !passBtn.disabled && typeof runAction === 'function') {
-      runAction('save-annotation').then(() => { advanceQueue(); });
+      runAction('save-annotation').then(() => { afterSave(); });
     } else {
       flashSave();
     }
+  }
+  // Shared post-save step for Enter and the 通过 click: only advance + toast when
+  // the save actually wrote at least one authored segment.
+  function afterSave() {
+    const labels = typeof window.annoCollectLabels === 'function' ? window.annoCollectLabels() : [];
+    if (!labels.length) return;
     toast('已通过 · 进入下一片段');
+    advanceQueue();
   }
   function advanceQueue() {
     const queue = buildQueue();
@@ -348,9 +441,16 @@
       b.classList.add('on'); flashSave('结果已记录');
     }));
     on('#grounding', 'input', () => flashSave());
-    on('#addseg', 'click', () => toast('在时间轴上拖拽以新建分段', true));
-    // #b-pass save rides the shell's delegated data-action handler — only advance here.
-    on('#b-pass', 'click', () => { advanceQueue(); });
+    // Mirror the O-key path: commit a segment from markIn -> cur (shared helper).
+    on('#addseg', 'click', () => commitSegment());
+    // #b-pass save rides the shell's delegated data-action handler (a bubble-phase
+    // listener on document.body that calls runAction('save-annotation')). This
+    // direct listener is target-phase, so it would otherwise run BEFORE the save
+    // and advanceQueue would clear segments before the save reads them. Defer to a
+    // microtask so the bubble-phase save runs synchronously first (reading labels
+    // while still present); afterSave then only advances when segments are authored
+    // (else the delegated save loud-no-ops and we must NOT advance). Keeps 通过 honest.
+    on('#b-pass', 'click', () => { queueMicrotask(afterSave); });
     on('#b-rework', 'click', () => toast('已退回返工', true));
     on('#qcol', 'click', () => { const a = $('#anno'); if (a) a.classList.toggle('q-collapsed'); });
     // keyboard — only while the annotation module is active and not in an input
@@ -361,8 +461,13 @@
       if (e.code === 'Space') { e.preventDefault(); setPlaying(!player.playing); }
       else if (e.code === 'ArrowLeft') { e.preventDefault(); step(-1); }
       else if (e.code === 'ArrowRight') { e.preventDefault(); step(1); }
-      else if (e.key === 'i' || e.key === 'I') toast('已设入点 @帧 ' + Math.round(player.cur));
-      else if (e.key === 'o' || e.key === 'O') toast('已设出点 @帧 ' + Math.round(player.cur));
+      else if (e.key === '1') setActiveSkill('approach');
+      else if (e.key === '2') setActiveSkill('grasp');
+      else if (e.key === '3') setActiveSkill('lift');
+      else if (e.key === '4') setActiveSkill('place');
+      else if (e.key === 'i' || e.key === 'I') markInHere();
+      else if (e.key === 'o' || e.key === 'O') commitSegment();
+      else if (e.key === 'Backspace') { e.preventDefault(); deleteLastSegment(); }
       else if (e.code === 'Enter') { e.preventDefault(); passAndAdvance(); }
     });
     window.addEventListener('resize', moveInk);
@@ -371,7 +476,7 @@
   /* --------------------------------- init ---------------------------------- */
   function start() {
     if (!$('#m-annotation')) return;
-    renderQueue(); renderTimeline(); renderSegList(); buildViews(); bind(); bindTabs(); bindTrack();
+    renderQueue(); renderTimeline(); renderSegList(); renderActiveSkill(); buildViews(); bind(); bindTabs(); bindTrack();
     seek(0);
     const ink = $('#ins-ink');
     if (ink) {
@@ -383,6 +488,11 @@
     // save-annotation inputs) when fresh state.data lands after refreshState().
     window.annoOnShow = moveInk;
     window.annoSync = renderQueue;
+    // Bridge: the preserved save-annotation action (embodied-platform.js) reads
+    // the user-authored segments through this collector. Returns [] before any
+    // segment is authored (the save then loud-no-ops). Same window.* convention
+    // as annoSync/annoOnShow above.
+    window.annoCollectLabels = () => segments.map((s) => ({ start_frame: s.start, end_frame: s.end, skill_id: s.skill_id || s.id }));
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

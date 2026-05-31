@@ -343,4 +343,32 @@ for (const id of ['annotation-dataset', 'annotation-episode', 'annotation-assign
   assert.match(html, new RegExp(`id="${id}"`), `the save-annotation input #${id} should remain in the inspector`);
 }
 
+// ---------------------------------------------------------------------------
+// §8  Keyboard-first rapid segment labeling (real authored segments).
+// The viewer's I/O marks + number-key skills now author REAL trajectory
+// segments that feed the save-annotation payload; the demo constant labels
+// are gone. These regex-over-source assertions fail the instant the mock is
+// restored or the authoring/bridge logic regresses.
+// ---------------------------------------------------------------------------
+// (1) The hardcoded demo labels literal is GONE — restoring it re-breaks the build.
+assert.doesNotMatch(js, /start_frame:\s*0,\s*end_frame:\s*64/, 'save-annotation must not ship hardcoded demo labels');
+// (2) save-annotation builds its labels from the dynamic collector bridge.
+assert.match(js, /labels\s*=\s*[^;]*annoCollectLabels\(\)/, 'save-annotation should build labels from the dynamic collector');
+assert.match(anno, /window\.annoCollectLabels\s*=/, 'annotation engine exposes the label collector bridge');
+// (5) Empty-guard: zero authored segments -> loud status/field error + no write.
+assert.match(js, /annoCollectLabels[\s\S]{0,200}(length|\[\])/, 'save-annotation should guard on empty authored segments');
+assert.match(js, /请先用 I\/O 标记至少一个分段/, 'empty-segments guard should surface a localized loud error');
+// (3) Authoring is real, not toast-only: mark-in state + commit/recompute helpers.
+assert.match(anno, /player\.markIn/, 'the engine should track a mark-in frame for segment authoring');
+assert.match(anno, /function (commitSegment|recomputeBoundaries)/, 'segment authoring should commit through a shared helper');
+assert.match(anno, /let boundaries/, 'boundaries should be recomputed (let), not a stale const snapshot');
+assert.match(anno, /function recomputeBoundaries/, 'a recomputeBoundaries helper should run on every mutation');
+// (4) Number keys 1-4 assign the active skill that the committed segment carries.
+assert.match(anno, /(e\.key === '1'|case '1')[\s\S]{0,120}[Aa]ctiveSkill/, 'number key 1 should set the active skill');
+assert.match(anno, /player\.activeSkill/, 'the engine should track the active skill');
+// Backspace deletes the last authored segment (rapid-labeling recovery affordance).
+assert.match(anno, /e\.key === 'Backspace'/, 'Backspace should delete the last authored segment');
+// The collector maps authored segments to the backend label shape.
+assert.match(anno, /start_frame:\s*s\.start[\s\S]{0,80}skill_id:\s*s\.skill_id/, 'the collector should map authored segments to {start_frame,end_frame,skill_id}');
+
 console.log('Embodied platform audit passed');
