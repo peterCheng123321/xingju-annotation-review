@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap">
-<link rel="stylesheet" href="assets/embodied-platform.css?v=21">
+<link rel="stylesheet" href="assets/embodied-platform.css?v=22">
 </head>
 <body>
 <div class="app">
@@ -194,7 +194,7 @@
                   <button data-t="ground"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"></path></svg></span>语言对齐</button>
                   <button data-t="safety"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7Z"></path></svg></span>安全事件</button>
                 </div></div>
-              <div class="sec"><div class="sec-h">轨迹分段 <span class="add" id="addseg">＋ 添加分段</span></div>
+              <div class="sec"><div class="sec-h">轨迹分段 <span class="add" id="autolabel" title="基于夹爪信号自动提议分段，供人工复核">⚡ 自动标注</span><span class="add" id="addseg">＋ 添加分段</span></div>
                 <div class="seg-skill" id="seglist-skill"></div>
                 <div class="seglist" id="seglist"></div></div>
               <div class="sec"><div class="sec-h">任务结果</div>
@@ -232,7 +232,7 @@
 
 <div class="toast" id="toast"><span class="d"></span><span id="toast-text">已保存</span></div>
 
-<script src="assets/embodied-platform.js?v=21"></script>
-<script src="assets/annotation.js?v=21"></script>
+<script src="assets/embodied-platform.js?v=22"></script>
+<script src="assets/annotation.js?v=22"></script>
 </body>
 </html>

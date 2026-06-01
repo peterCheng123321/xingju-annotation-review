@@ -501,6 +501,16 @@ assert.match(anno, /class="seg-chip[\s\S]*?data-seg="\$\{s\.id\}"[\s\S]*?data-sk
 assert.match(anno, /relabelSegment\(c\.dataset\.seg, c\.dataset\.skill\)/, 'clicking a label chip must relabel that specific segment');
 assert.match(anno, /s\.skill_id = sk\.id;\s*s\.name = sk\.name;\s*s\.color = sk\.color/, 'relabelSegment must update skill_id (save payload) + display name/color');
 
+// (10) SIGNAL-BASED AUTO-LABEL: propose segments from the episode's gripper signal
+// (a REAL automatic proposal, reviewed by the human via the chips). The learned
+// (model-assisted) labeler is scaffolded in ml/segment_labeler.py behind an honesty
+// gate (no circular output on one annotated episode) — not asserted here.
+assert.match(anno, /function segmentsFromGripper/, 'a signal-based segmenter must derive segments from the gripper signal');
+assert.match(anno, /function autoLabelFromSignal/, 'the viewer must expose a signal-based auto-label action');
+assert.match(anno, /gripper: e\.gripper/, 'the manifest loader must carry the gripper signal onto media episodes');
+assert.match(anno, /skill_id: 'approach'[\s\S]*?skill_id: 'grasp'[\s\S]*?skill_id: 'place'/, 'gripper segmentation must map open->closed->open to approach/grasp/place');
+assert.match(html, /id="autolabel"/, 'the segment section must contain the ⚡ 自动标注 (auto-label) control');
+
 // ---------------------------------------------------------------------------
 // §10  Code-review findings #1–#6 (annotation viewer correctness). These pin the
 // fixed BEHAVIOR so a regression to the old "save fails but advances/wipes/toasts

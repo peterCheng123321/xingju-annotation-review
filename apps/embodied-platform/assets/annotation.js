@@ -387,6 +387,46 @@
     flashSave(`已标注分段 · ${sk.name}`);
   }
 
+  // AUTO-LABEL (signal-based): propose trajectory segments from the episode's gripper
+  // signal — gripper open -> closed -> open maps to approach / grasp / place. This is
+  // a REAL automatic proposal (no model), which the annotator then REVIEWS + corrects
+  // via the per-segment chips. The signal boundaries often differ from a human's
+  // intent — surfacing that for review is the point.
+  function segmentsFromGripper(sig, total) {
+    if (!Array.isArray(sig) || !sig.length) return [];
+    const mx = Math.max(...sig);
+    if (!(mx > 0)) return [];
+    const thr = 0.4 * mx;
+    const closed = sig.map((v) => Number(v) > thr);
+    const onset = closed.indexOf(true);
+    if (onset < 0) return [];
+    const release = closed.lastIndexOf(true) + 1;
+    const N = total || sig.length;
+    const grasp0 = clamp(onset, 0, N);
+    const place0 = clamp(release, grasp0 + 1, N);
+    const out = [];
+    if (grasp0 > 0) out.push({ start: 0, end: grasp0, skill_id: 'approach' });
+    if (place0 > grasp0) out.push({ start: grasp0, end: place0, skill_id: 'grasp' });
+    if (N > place0) out.push({ start: place0, end: N, skill_id: 'place' });
+    return out.filter((s) => s.end > s.start);
+  }
+  function autoLabelFromSignal() {
+    const media = player.media;
+    if (!media || !media.gripper) { toast('此片段无夹爪信号，暂不能自动标注', true); return; }
+    fetch(media.gripper).then((r) => (r.ok ? r.json() : null)).then((sig) => {
+      if (player.sel !== media.id) return; // episode switched while fetching
+      const proposed = segmentsFromGripper(sig, TOTAL);
+      if (!proposed.length) { toast('夹爪信号无明显抓取动作，无法自动标注', true); return; }
+      segments = proposed.map((p) => {
+        const sk = skillById(p.skill_id);
+        return { id: `s${++segSeq}`, name: sk.name, color: sk.color, skill_id: p.skill_id, start: p.start, end: p.end };
+      });
+      player.markIn = null;
+      recomputeBoundaries(); renderTimeline(); renderSegList(); renderActiveSkill(); render();
+      toast(`已自动标注 ${segments.length} 段（基于夹爪信号）· 请复核并修正`);
+    }).catch(() => toast('自动标注失败：无法读取信号', true));
+  }
+
   /* ----------------------------- frame render ------------------------------ */
   function bboxAt(f) {
     for (let i = 0; i < bboxKf.length - 1; i++) {
@@ -700,6 +740,7 @@
     on('#grounding', 'input', () => flashSave());
     // Mirror the O-key path: commit a segment from markIn -> cur (shared helper).
     on('#addseg', 'click', () => commitSegment());
+    on('#autolabel', 'click', () => autoLabelFromSignal());
     // #b-pass: this target-phase listener calls stopPropagation to suppress the
     // shell's bubble-phase delegated [data-action] handler, making passAndAdvance the
     // SINGLE save owner. The button keeps data-action="save-annotation" only so
@@ -765,6 +806,7 @@
         video: e.video,
         framesDir: e.framesDir || null,
         gold: e.gold || null,
+        gripper: e.gripper || null,
         status: e.status || 'review',
       })).filter((e) => e.id && (e.video || e.framesDir));
       if (mediaEpisodes.length) renderQueue();
