@@ -873,8 +873,17 @@ function requireNewDatasetIdentity(name, storageUri) {
   if (duplicate) throw new FieldValidationError('dataset-name', `数据集已存在：${duplicate.name}`);
 }
 
-function requireNewEpisodeIdentity(episodeId) {
-  if (findEpisode(episodeId)) throw new FieldValidationError('episode-id', `片段已存在：${episodeId}`);
+function requireNewEpisodeIdentity(datasetIdentifier, episodeId) {
+  // Mirror the backend's dataset-SCOPED create_episode uniqueness: an episode id
+  // may legitimately repeat across datasets, so only reject a duplicate WITHIN the
+  // target dataset (resolve the dataset first, then match its episodes) instead of
+  // the global findEpisode, which would falsely reject a valid id in another dataset.
+  const dataset = requireDataset(datasetIdentifier, 'episode-dataset');
+  const allowed = [dataset.id, dataset.name, datasetIdentifier];
+  const duplicate = (state.data.episodes || []).find((ep) => (
+    allowed.includes(ep.dataset_id) && (ep.id === episodeId || ep.episode_id === episodeId)
+  ));
+  if (duplicate) throw new FieldValidationError('episode-id', `数据集 ${datasetIdentifier} 中已存在片段：${episodeId}`);
 }
 
 function requireNewLearningIdentity(episodeId, reason, priority) {
@@ -951,7 +960,7 @@ async function runAction(action) {
         };
         assertOfflineReference(liveWrite, () => {
           requireDataset(datasetId, 'episode-dataset');
-          requireNewEpisodeIdentity(episodeId);
+          requireNewEpisodeIdentity(datasetId, episodeId);
         });
         if (liveWrite) {
           await commitLiveWrite(() => apiWrite(API.episodes, payload));
@@ -1103,11 +1112,18 @@ async function runAction(action) {
         break;
       }
     }
+    // Reached only when the switch completed without an early return or throw:
+    // the write (live or offline) landed. Callers (annotation passAndAdvance) gate
+    // queue advance + the "已通过" toast on this truthy result.
+    return true;
   } catch (error) {
     if (error instanceof FieldValidationError) {
       setFieldError(error.fieldId, error.message);
     }
     setStatus(state.live, `操作失败：${error.message}`);
+    // The error was swallowed (status/field error shown) but NO write landed —
+    // signal that to callers so they never advance/toast on a failed save.
+    return false;
   }
 }
 

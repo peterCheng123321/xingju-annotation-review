@@ -1,12 +1,13 @@
-const CACHE = 'embodied-platform-v16';
+const CACHE = 'embodied-platform-v22';
 const ASSETS = [
   './index.html',
-  './assets/embodied-platform.css?v=16',
-  './assets/embodied-platform.js?v=16',
-  './assets/annotation.js?v=16',
+  './assets/embodied-platform.css?v=22',
+  './assets/embodied-platform.js?v=22',
+  './assets/annotation.js?v=22',
   './assets/manifest.webmanifest',
   './assets/icon.svg',
   './fixtures/demo-state.json',
+  './media/manifest.json',
 ];
 
 self.addEventListener('install', (event) => {
@@ -27,5 +28,20 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+  const req = event.request;
+  // NEVER intercept media (video/audio) or byte-range requests. Routing a media
+  // element's range request through the SW (event.respondWith(fetch(...))) breaks
+  // <video> streaming/seeking in Chrome — the media stack stalls at readyState 0.
+  // Returning without respondWith lets the browser's native range machinery handle
+  // it directly against the network. (media/manifest.json is JSON, not matched here,
+  // so it stays precached + offline-capable.)
+  if (
+    req.destination === 'video'
+    || req.destination === 'audio'
+    || req.headers.has('range')
+    || /\.(mp4|webm|ogg|mov|m4v)(\?|$)/i.test(req.url)
+  ) {
+    return;
+  }
+  event.respondWith(fetch(req).catch(() => caches.match(req)));
 });

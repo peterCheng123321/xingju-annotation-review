@@ -429,4 +429,135 @@ assert.match(anno, /e\.key === 'Backspace'/, 'Backspace should delete the last a
 // The collector maps authored segments to the backend label shape.
 assert.match(anno, /start_frame:\s*s\.start[\s\S]{0,80}skill_id:\s*s\.skill_id/, 'the collector should map authored segments to {start_frame,end_frame,skill_id}');
 
+// ---------------------------------------------------------------------------
+// §9  Real-media annotation ("media mode"). The viewer can now annotate REAL
+// robotics episodes from media/manifest.json: a selected manifest episode shows
+// a native <video> driving playback, per-episode TOTAL/FPS, the gold reference
+// loaded as starting segments — while the synthetic demo path is untouched.
+// These tie assertions to the BEHAVIOR (mode branch + native-video clock), not
+// just string presence, so a regression that re-hardcodes 240/30 or re-drives
+// playback off the timer in media mode fails loudly.
+// ---------------------------------------------------------------------------
+// (1) The native frame surface exists in the stage and is hidden by default.
+assert.match(html, /<video id="real-frame"[^>]*>/, 'a native #real-frame <video> should live in the annotation stage');
+assert.match(html, /<video id="real-frame"[^>]*playsinline[^>]*>/, '#real-frame should be playsinline (inline mobile playback)');
+assert.match(html, /<video id="real-frame"[^>]*preload="metadata"[^>]*>/, '#real-frame should preload only metadata');
+assert.match(html, /<video id="real-frame"[^>]*object-fit:\s*contain[^>]*>/, '#real-frame should object-fit:contain the frame box');
+assert.match(html, /<video id="real-frame"[^>]*display:\s*none[^>]*>/, '#real-frame should be hidden until a media episode is selected');
+// (2) The manifest is fetched at init and its episodes are PREPENDED to the queue.
+assert.match(anno, /fetch\('media\/manifest\.json'\)/, 'the engine should fetch media/manifest.json at init');
+assert.match(anno, /function loadMediaManifest/, 'a manifest loader should build the media-episode list');
+assert.match(anno, /let mediaEpisodes/, 'media episodes should be tracked (let, async-filled, non-destructive)');
+assert.match(anno, /\[\.\.\.media,\s*\.\.\.base\]/, 'media episodes should be PREPENDED to the existing/synthetic queue');
+// (3) TOTAL/FPS are per-episode (no longer hardcoded), and the synthetic
+// defaults are preserved for restoration on switch-back.
+assert.match(anno, /let TOTAL = 240, FPS = 30/, 'TOTAL/FPS must be mutable per-episode bindings, not const');
+assert.doesNotMatch(anno, /const TOTAL = 240, FPS = 30/, 'TOTAL/FPS must NOT be const (media episodes reassign them)');
+assert.match(anno, /const SYN_TOTAL = 240, SYN_FPS = 30/, 'synthetic defaults should be retained for restore-on-switch-back');
+assert.match(anno, /TOTAL = Number\(media\.frames\)/, 'media mode should set TOTAL from media.frames');
+assert.match(anno, /FPS = Number\(media\.fps\)/, 'media mode should set FPS from media.fps');
+// (4) Mode branch: player.media flags media mode; selecting an item routes to
+// the right entry path; synthetic stage decoration is skipped in media mode.
+assert.match(anno, /player\.media/, 'the engine should track the selected media episode (mode flag)');
+assert.match(anno, /function enterMediaMode/, 'selecting a media episode should enter media mode');
+assert.match(anno, /function enterSyntheticMode/, 'switching back should restore synthetic mode cleanly');
+assert.match(anno, /if \(!player\.media\)\s*\{[\s\S]*?bboxAt\(f\)/, 'render() must NOT touch the synthetic bbox/grip in media mode');
+// (5) Playback in VIDEO media mode is the native <video>: setPlaying drives the
+// video and RETURNS before the synthetic/frame timer (no double-drive), and the
+// video clock feeds state.cur via timeupdate. FRAME-SEQUENCE media (and synthetic)
+// use the timer instead (asserted in §11), so the video path is guarded by
+// `!player.frameMode`.
+assert.match(anno, /if \(player\.media && !player\.frameMode\)\s*\{[\s\S]*?vid\.play\(\)[\s\S]*?return;/, 'setPlaying in VIDEO media mode should drive the <video> then return before the timer');
+assert.match(anno, /addEventListener\('timeupdate'/, "the video's timeupdate should push state.cur into render()");
+assert.match(anno, /vid\.currentTime \* FPS/, 'timeupdate should map video.currentTime to a real frame number');
+assert.match(anno, /addEventListener\('ended'[\s\S]*?setPlaying\(false\)/, "the video's ended should stop playback");
+assert.match(anno, /vid\.currentTime = player\.cur \/ FPS/, 'seek in media mode should move the native video playhead');
+assert.match(anno, /vid\.playbackRate = player\.speed/, 'speed buttons should set the native video playbackRate in media mode');
+// (6) The gold reference is loaded as the starting segments, preserving the
+// ORIGINAL skill_id for the save payload (not the display fallback).
+assert.match(anno, /function loadGoldSegments/, 'media episodes with a gold ref should load it as starting segments');
+assert.match(anno, /fetch\(media\.gold\)/, 'the gold reference should be fetched from media.gold');
+assert.match(anno, /skill_id:\s*g\.skill_id/, 'loaded gold segments must preserve the original skill_id for the save payload');
+// (7) The "honest 通过" gate survives media mode: a save that left a field error
+// (e.g. an offline media dataset not in the demo data layer) must NOT advance.
+assert.match(anno, /\[aria-invalid="true"\][\s\S]*?return/, 'afterSave must not advance when the save left an inline field error');
+
+// (8) FRAME-SEQUENCE media mode: an episode with a framesDir is annotated from
+// extracted frame images (codec-independent — renders in any browser) driven by
+// the timer, not the <video>. This is the path the demo records.
+assert.match(anno, /framesDir:\s*e\.framesDir/, 'the manifest loader should carry framesDir onto media episodes');
+assert.match(anno, /const framePath = \(media, idx\)/, 'a framePath helper should build f000.jpg.. paths under framesDir');
+assert.match(anno, /if \(media\.framesDir\)\s*\{[\s\S]*?player\.frameMode = true/, 'enterMediaMode should select FRAME mode when the episode has a framesDir');
+assert.match(anno, /player\.frameMode && player\.media[\s\S]*?real-frame-img[\s\S]*?framePath/, 'render() must update the frame <img> at the playhead in frame mode');
+assert.match(anno, /real-frame-img/, 'index/engine should reference the frame-image element');
+assert.match(html, /id="real-frame-img"/, 'the stage must contain the frame-sequence <img> element');
+
+// (9) PER-SEGMENT LABELING: every segment can be (re)labeled individually — each
+// segment row renders clickable label chips, and clicking one reassigns THAT
+// segment's skill label (carried into the save payload). Pins the capability the
+// demo needs ("add a label on each segment").
+assert.match(anno, /function relabelSegment/, 'each segment must be individually (re)labelable via relabelSegment');
+assert.match(anno, /class="seg-chip[\s\S]*?data-seg="\$\{s\.id\}"[\s\S]*?data-skill/, 'segment rows must render per-segment clickable label chips');
+assert.match(anno, /relabelSegment\(c\.dataset\.seg, c\.dataset\.skill\)/, 'clicking a label chip must relabel that specific segment');
+assert.match(anno, /s\.skill_id = sk\.id;\s*s\.name = sk\.name;\s*s\.color = sk\.color/, 'relabelSegment must update skill_id (save payload) + display name/color');
+
+// (10) SIGNAL-BASED AUTO-LABEL: propose segments from the episode's gripper signal
+// (a REAL automatic proposal, reviewed by the human via the chips). The learned
+// (model-assisted) labeler is scaffolded in ml/segment_labeler.py behind an honesty
+// gate (no circular output on one annotated episode) — not asserted here.
+assert.match(anno, /function segmentsFromGripper/, 'a signal-based segmenter must derive segments from the gripper signal');
+assert.match(anno, /function autoLabelFromSignal/, 'the viewer must expose a signal-based auto-label action');
+assert.match(anno, /gripper: e\.gripper/, 'the manifest loader must carry the gripper signal onto media episodes');
+assert.match(anno, /skill_id: 'approach'[\s\S]*?skill_id: 'grasp'[\s\S]*?skill_id: 'place'/, 'gripper segmentation must map open->closed->open to approach/grasp/place');
+assert.match(html, /id="autolabel"/, 'the segment section must contain the ⚡ 自动标注 (auto-label) control');
+
+// ---------------------------------------------------------------------------
+// §10  Code-review findings #1–#6 (annotation viewer correctness). These pin the
+// fixed BEHAVIOR so a regression to the old "save fails but advances/wipes/toasts
+// 已通过" or "synthetic TOTAL hardcoded 240" path fails the build loudly.
+// ---------------------------------------------------------------------------
+// #1: runAction must report whether the write landed — TRUE after the switch
+// completes, FALSE in the swallowing catch — so the annotation pass gate can only
+// advance on a real save. Region-bound to runAction's try/catch shape (a loose
+// /return false/ would match other helpers and never fail on regression).
+assert.match(
+  js,
+  /return true;\s*\}\s*catch \(error\) \{[\s\S]*?setStatus[\s\S]*?return false;/,
+  'runAction must return true after a landed write and false in the swallowing catch (annotation pass gates on this)',
+);
+// #1 (annotation side): the pass gate must consume runAction's boolean (advance
+// only when ok), and #b-pass click must stopPropagation + route through
+// passAndAdvance so it is the single save owner (not the shell's delegated handler).
+assert.match(anno, /runAction\('save-annotation'\)\.then\(\(ok\) => \{ if \(ok\) afterSave\(\); \}\)/, 'passAndAdvance must advance only when runAction resolves truthy (the save actually landed)');
+assert.match(anno, /on\('#b-pass', 'click', \(e\) => \{ e\.stopPropagation\(\); passAndAdvance\(\); \}\)/, 'the #b-pass click must stopPropagation and route through passAndAdvance (single save owner)');
+// #2: synthetic TOTAL must come from the episode's real frame count, not a
+// hardcoded 240 — enterSyntheticMode takes a frames arg and binds TOTAL from it,
+// and applyEpisodeMode passes the per-row frames from buildQueue.
+assert.match(anno, /function enterSyntheticMode\(epId, frames\)/, 'enterSyntheticMode must accept a per-episode frames argument');
+assert.match(anno, /TOTAL = Number\(frames\) \|\| SYN_TOTAL/, 'enterSyntheticMode must set TOTAL from the bound frames (not a hardcoded 240)');
+assert.match(anno, /function applyEpisodeMode/, 'a shared applyEpisodeMode should resolve media vs synthetic mode + per-episode TOTAL');
+assert.match(anno, /enterSyntheticMode\(epId, row \? row\.frames : SYN_TOTAL\)/, 'applyEpisodeMode must pass the per-row frame count into enterSyntheticMode');
+// #3: advanceQueue must not silently wrap to an already-processed queue[0]; at the
+// end of the queue it clears the authored segments so a second Enter loud-no-ops.
+assert.match(anno, /const next = queue\[idx \+ 1\];/, 'advanceQueue must look only at the NEXT item (no wrap to queue[0])');
+assert.match(anno, /已通过 · 队列已全部处理完/, 'advanceQueue end-of-queue branch should say the queue is fully processed (no silent wrap)');
+// #4: commitSegment must reject overlapping/duplicate segments before pushing.
+assert.match(anno, /if \(segments\.some\(\(s\) => start < s\.end && end > s\.start\)\)/, 'commitSegment must reject a segment overlapping any existing one');
+// #5: switching episodes must reset the save-form status select to its default so
+// it never bleeds across episodes.
+assert.match(anno, /getElementById\('annotation-status'\); if \(st\) st\.value = 'review'/, 'applyEpisodeMode must reset the annotation status select per episode (Fix #5)');
+// #6: offline new-episode identity must be dataset-SCOPED (mirroring the backend's
+// dataset-scoped create_episode), not the global findEpisode.
+assert.match(
+  js,
+  /function requireNewEpisodeIdentity\(datasetIdentifier, episodeId\)[\s\S]*?allowed\.includes\(ep\.dataset_id\)/,
+  'requireNewEpisodeIdentity must be dataset-scoped (resolve the dataset, match within it), mirroring the backend',
+);
+assert.doesNotMatch(
+  js,
+  /function requireNewEpisodeIdentity\(episodeId\)/,
+  'requireNewEpisodeIdentity must not be the old global (datasetless) identity check',
+);
+assert.match(js, /requireNewEpisodeIdentity\(datasetId, episodeId\)/, 'the create-episode caller must pass the dataset into requireNewEpisodeIdentity');
+
 console.log('Embodied platform audit passed');

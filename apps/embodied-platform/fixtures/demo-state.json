@@ -9,6 +9,26 @@
       "description": "机器人单元 A 的抓取与放置片段。",
       "episode_count": 12,
       "created_at": "2026-05-30T00:00:00+00:00"
+    },
+    {
+      "id": "ds_droid",
+      "name": "lerobot/droid_100",
+      "modality": "vision_language_action",
+      "robot_type": "Franka Emika Panda",
+      "storage_uri": "hf://datasets/lerobot/droid_100",
+      "description": "DROID 真机片段：Franka 机械臂“把笔放进锅里”。源自 HuggingFace LeRobot。",
+      "episode_count": 1,
+      "created_at": "2026-05-30T00:00:00+00:00"
+    },
+    {
+      "id": "ds_xarm",
+      "name": "lerobot/xarm_lift_medium",
+      "modality": "vision_language_action",
+      "robot_type": "xArm",
+      "storage_uri": "hf://datasets/lerobot/xarm_lift_medium",
+      "description": "xArm 真机片段：抬起方块。源自 HuggingFace LeRobot。",
+      "episode_count": 1,
+      "created_at": "2026-05-30T00:00:00+00:00"
     }
   ],
   "episodes": [
@@ -18,6 +38,22 @@
       "episode_id": "episode-000042",
       "robot_cell": "warehouse-a",
       "frame_count": 240,
+      "created_at": "2026-05-30T00:05:00+00:00"
+    },
+    {
+      "id": "ep_droid",
+      "dataset_id": "ds_droid",
+      "episode_id": "droid-ep0",
+      "robot_cell": "lab-franka",
+      "frame_count": 167,
+      "created_at": "2026-05-30T00:05:00+00:00"
+    },
+    {
+      "id": "ep_xarm",
+      "dataset_id": "ds_xarm",
+      "episode_id": "xarm-ep0",
+      "robot_cell": "lab-xarm",
+      "frame_count": 26,
       "created_at": "2026-05-30T00:05:00+00:00"
     }
   ],
