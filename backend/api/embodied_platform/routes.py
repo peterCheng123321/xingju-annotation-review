@@ -773,18 +773,25 @@ def enqueue_learning_item(
     repo: JsonRepository = Depends(_repo),
 ) -> LearningQueueItem:
     def _mutate(state: dict[str, Any]) -> LearningQueueItem:
-        # Episode reference is resolved BY ID (global, not dataset-scoped) on
-        # purpose: LearningQueueItemCreate carries no dataset_id to scope against,
-        # so there is no dataset context here. Callers must reference an episode by
-        # its unique canonical id or episode_id; dedup below stays correct either way.
-        _require_reference(state, "episodes", req.episode_id, ("id", "episode_id"))
+        # Episode identity is dataset-scoped: two datasets may each legitimately
+        # hold 'episode_000000'. Resolve the episode WITHIN the named dataset (same
+        # helper the annotation save uses) so an enqueue binds to the correct
+        # dataset's episode — never a GLOBAL first-match. An episode_id that exists
+        # only in another dataset is still 'not part of' the named dataset (422).
+        episode = _require_episode_in_dataset(state, req.dataset_id, req.episode_id)
+        # Persist the RESOLVED canonical dataset_id (like create_episode /
+        # create_simulation_job / create_deployment do for their references) so the
+        # stored item is never a dangling alias, and dedup compares like-for-like.
+        canonical_dataset_id = episode["dataset_id"]
         # Server-side dedup mirroring the SPA's requireNewLearningIdentity
         # contract: reject a duplicate ACTIVE item for the same
-        # (episode_id, reason, priority). Active == status in
-        # {queued, running, open}; a non-active duplicate is allowed.
+        # (dataset_id, episode_id, reason, priority). Keying on the dataset_id too
+        # means the same episode_id in DIFFERENT datasets is not falsely collapsed.
+        # Active == status in {queued, running, open}; a non-active duplicate is allowed.
         for existing in state["learning_queue"]:
             if (
-                existing.get("episode_id") == req.episode_id
+                existing.get("dataset_id") == canonical_dataset_id
+                and existing.get("episode_id") == req.episode_id
                 and existing.get("reason") == req.reason
                 and existing.get("priority") == req.priority
                 and existing.get("status", "queued") in {"queued", "running", "open"}
@@ -794,7 +801,9 @@ def enqueue_learning_item(
                     detail=f"active learning item already exists for episode: {req.episode_id}",
                 )
         ts = now_iso()
-        item = LearningQueueItem(id=new_id("learn"), created_at=ts, updated_at=ts, **req.model_dump(mode="json"))
+        payload = req.model_dump(mode="json")
+        payload["dataset_id"] = canonical_dataset_id
+        item = LearningQueueItem(id=new_id("learn"), created_at=ts, updated_at=ts, **payload)
         state["learning_queue"].append(item.model_dump(mode="json"))
         _append_audit(state, action="learning.enqueue", resource=item.id, detail=req.reason, actor=actor)
         return item

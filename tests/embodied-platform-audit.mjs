@@ -146,8 +146,12 @@ assert.match(js, /\/status`, \{ status \}, 'PATCH'\)/, 'transitions should PATCH
 assert.match(js, /async function activateModelRow/, 'a model-activate row action should exist');
 assert.match(js, /\/activate`, \{\}, 'POST'\)/, 'activate should POST the backend /activate endpoint');
 assert.match(js, /commitLiveWrite/, 'transitions/activate should reuse the preserved live-write+refresh helper');
-// Transitions are live-only (offline state-machine semantics are out of scope).
-assert.match(js, /状态流转需要连接实时后端/, 'offline transitions should explain they need the live backend');
+// Job transitions now have an OFFLINE branch (Fix item 4): the prior live-only
+// '状态流转需要连接实时后端' toast is gone — offline advances the in-memory item
+// through the SAME client JOB_TRANSITIONS map. (This assertion replaces the old
+// "offline transitions need the live backend" one, which item 4 deliberately
+// inverts; the offline-branch detail is pinned in §11 below.)
+assert.doesNotMatch(js, /状态流转需要连接实时后端/, 'transitionJob must no longer block offline (item 4 adds an offline branch)');
 // Monitoring + system bespoke renderers.
 assert.match(js, /function renderMonitoringModule/, 'monitoring should have a bespoke renderer');
 assert.match(js, /function renderSystemModule/, 'system should have a bespoke renderer');
@@ -559,5 +563,95 @@ assert.doesNotMatch(
   'requireNewEpisodeIdentity must not be the old global (datasetless) identity check',
 );
 assert.match(js, /requireNewEpisodeIdentity\(datasetId, episodeId\)/, 'the create-episode caller must pass the dataset into requireNewEpisodeIdentity');
+
+// ---------------------------------------------------------------------------
+// §11  Functional-exam fixes (items 1-9). Each pins the fixed BEHAVIOR so a
+// revert to the broken state fails the build.
+// ---------------------------------------------------------------------------
+// Item 1: the import modal must NOT pre-fill an hf://… / s3:// storage_uri that
+// parse_lerobot_root rejects — the URI field is BLANK with an expected-form
+// placeholder, and the dataset name stays pre-filled from the row.
+assert.match(
+  js,
+  /function openImportModal[\s\S]*?id="dataset-uri"[^>]*placeholder="file:\/\/\//,
+  'openImportModal must leave the URI blank with a file:/// placeholder (item 1)',
+);
+assert.doesNotMatch(
+  js,
+  /function openImportModal[\s\S]*?id="dataset-uri"[^>]*value="\$\{escapeHtml\(dataset\.storage_uri/,
+  'openImportModal must NOT pre-fill the rejected storage_uri into the import URI (item 1)',
+);
+assert.match(
+  js,
+  /function openImportModal[\s\S]*?id="dataset-name"[^>]*value="\$\{escapeHtml\(dataset\.name/,
+  'openImportModal must keep the dataset name pre-filled from the row (item 1)',
+);
+
+// Item 2: a create-episode modal + a Data-toolbar trigger now wire the orphaned
+// 'create-episode' action; the four inputs match what runAction reads EXACTLY.
+assert.match(js, /function openCreateEpisodeModal/, 'a create-episode modal opener should exist (item 2)');
+assert.match(js, /submitAction:\s*'create-episode'/, 'the episode modal should submit the create-episode action (item 2)');
+assert.match(js, /openCreateEpisodeModal\(\)/, "runAction('create-episode') should run from the modal onSubmit (item 2)");
+assert.match(html, /id="data-create-episode-btn"/, 'the Data toolbar should carry a 登记片段 trigger (item 2)');
+assert.match(html, /登记片段/, 'the create-episode trigger should be labeled 登记片段 (item 2)');
+assert.match(js, /getElementById\('data-create-episode-btn'\)|#data-create-episode-btn/, 'the 登记片段 trigger should be bound to openCreateEpisodeModal (item 2)');
+for (const id of ['episode-dataset', 'episode-id', 'episode-cell', 'episode-frames']) {
+  assert.match(js, new RegExp(`function openCreateEpisodeModal[\\s\\S]*?id="${id}"`), `the episode modal must render input #${id} matching runAction (item 2)`);
+  assert.match(js, new RegExp(`'${id}'`), `runAction create-episode must read #${id} (item 2)`);
+}
+
+// Item 3: an offline dashboard recompute helper mirrors the backend
+// MonitoringOverview from the live collections, used by all three dashboards
+// only when offline (live keeps reading state.data.monitoring).
+assert.match(js, /function deriveMonitoring\(d\)/, 'deriveMonitoring should recompute the monitoring shape offline (item 3)');
+assert.match(js, /dataset_count:\s*\(d\.datasets/, 'deriveMonitoring should count datasets from the live collection (item 3)');
+assert.match(js, /episode_count:\s*\(d\.episodes/, 'deriveMonitoring should count episodes from the live collection (item 3)');
+assert.match(js, /state\.live \? \(d\.monitoring \|\| \{\}\) : deriveMonitoring\(d\)/, 'monitoringView should use the API offline-or-live seam (item 3)');
+// All three dashboards route through the offline-aware view, not the raw fixture.
+assert.match(js, /renderMonitoring\(monitoringView\(state\.data\)\)/, 'renderMonitoring should use the offline-aware monitoringView (item 3)');
+assert.match(js, /function dataMetrics\(\)\s*\{\s*const d = state\.data, m = monitoringView\(d\)/, 'dataMetrics tiles should use monitoringView (item 3)');
+assert.match(js, /function renderOverview\(\)\s*\{\s*const d = state\.data, m = monitoringView\(d\)/, 'renderOverview should use monitoringView (item 3)');
+
+// Item 4: transitionJob has an offline branch that advances the in-memory item
+// through the client JOB_TRANSITIONS map, stamps updated_at, audits + persists.
+assert.match(
+  js,
+  /async function transitionJob[\s\S]*?if \(!state\.live\)\s*\{[\s\S]*?JOB_TRANSITIONS\[item\.status[\s\S]*?item\.updated_at = new Date\(\)\.toISOString\(\)[\s\S]*?appendLocalAudit\([\s\S]*?persistDemoState\(\)[\s\S]*?renderAll\(\)/,
+  'transitionJob must advance offline via JOB_TRANSITIONS + audit + persist + render (item 4)',
+);
+
+// Item 5: activateModelRow has an offline branch setting active on the target and
+// clearing it on all others, then audits + persists.
+assert.match(
+  js,
+  /async function activateModelRow[\s\S]*?if \(!state\.live\)\s*\{[\s\S]*?state\.data\.models\.forEach[\s\S]*?appendLocalAudit\('model\.activate'[\s\S]*?persistDemoState\(\)[\s\S]*?renderAll\(\)/,
+  'activateModelRow must flip the single-active flag offline + audit + persist + render (item 5)',
+);
+
+// Item 6: the bulk-QC button is disabled offline (matching the row-action guard).
+assert.match(js, /id="data-bulk-qc"\$\{state\.live \? '' : ' disabled title="需要连接实时后端"'\}/, 'bulk QC must be disabled offline (item 6)');
+
+// Item 7: value()/textInput()/numberInput() fail loud (throw) on a missing field
+// instead of TypeError-ing on null.
+assert.match(
+  js,
+  /function value\(id\)\s*\{[\s\S]*?if \(!el\) throw new FieldValidationError/,
+  'value() must throw a FieldValidationError when the element is missing (item 7)',
+);
+
+// Item 8: the QC gate is WARN-ONLY — start-training warns but proceeds when the
+// dataset is not trained_ready (no block).
+assert.match(
+  js,
+  /case 'start-training':[\s\S]*?!trainingDataset\.trained_ready[\s\S]*?window\.toast\('该数据集尚未通过 QC 门禁（仍可继续训练）', true\)/,
+  'start-training must WARN (not block) when the dataset is not QC-ready (item 8)',
+);
+
+// Item 9: the enqueue-learning payload carries a dataset_id (exact key), sourced
+// from a learning-dataset input, and the offline dedup considers the dataset.
+assert.match(js, /id="learning-dataset"/, 'the learning create modal should add a dataset selector (item 9)');
+assert.match(js, /const payload = \{ episode_id: episodeId, dataset_id: datasetId, reason, priority \}/, 'enqueue-learning must send dataset_id (exact key) (item 9)');
+assert.match(js, /requireNewLearningIdentity\(episodeId, reason, priority, datasetId\)/, 'the offline learning dedup must consider the dataset (item 9)');
+assert.match(js, /function requireNewLearningIdentity\(episodeId, reason, priority, datasetId\)/, 'requireNewLearningIdentity must accept the dataset in its dedup tuple (item 9)');
 
 console.log('Embodied platform audit passed');

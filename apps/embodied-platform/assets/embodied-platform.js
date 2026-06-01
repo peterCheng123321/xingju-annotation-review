@@ -143,7 +143,12 @@ class FieldValidationError extends Error {
 }
 
 function value(id) {
-  return document.getElementById(id).value;
+  const el = document.getElementById(id);
+  // Fail loud on a wiring gap: a missing field must surface as a clear
+  // FieldValidationError (caught by runAction → inline error + status), not a
+  // TypeError on `null.value` that strands the whole action with no feedback.
+  if (!el) throw new FieldValidationError(id, `表单字段缺失：${id}`);
+  return el.value;
 }
 
 function textInput(id, label, max = 120) {
@@ -698,6 +703,49 @@ function appendLocalAudit(action, resource, detail = '') {
   });
 }
 
+// OFFLINE dashboard recompute (Fix item 3): mirror the backend MonitoringOverview
+// (routes.py monitoring_overview, ~822-844) from the LIVE in-memory collections so
+// the offline dashboards reflect real offline writes instead of the frozen fixture.
+// Returns EXACTLY the backend's 9-key shape (no extra keys — otherwise they would
+// leak into renderMonitoring's unknownEntries table fallback). NOTE (Rule 7/12):
+// active_deployments + open_learning_items mirror the ACTUAL backend source, which
+// counts {queued, running} — the task prose paraphrased active_deployments as
+// 'succeeded/running'; we follow the code so offline numbers match live on reconnect.
+function deriveMonitoring(d) {
+  const jobs = [
+    ...(d.imports || []),
+    ...(d.training_jobs || []),
+    ...(d.simulation_jobs || []),
+    ...(d.deployments || []),
+    ...(d.learning_queue || []),
+  ];
+  const simJobs = d.simulation_jobs || [];
+  const simSucceeded = simJobs.filter((job) => job.status === 'succeeded').length;
+  const activeModel = (d.models || []).find((model) => model.active);
+  // No sim jobs offline -> keep the fixture's sim_success_rate (deliberate offline
+  // refinement) rather than forcing 0; the backend always carries the collection.
+  const simRate = simJobs.length
+    ? simSucceeded / simJobs.length
+    : Number(d.monitoring?.sim_success_rate ?? 0);
+  return {
+    dataset_count: (d.datasets || []).length,
+    episode_count: (d.episodes || []).length,
+    queued_jobs: jobs.filter((job) => job.status === 'queued').length,
+    running_jobs: jobs.filter((job) => job.status === 'running').length,
+    active_model_id: activeModel ? activeModel.id : null,
+    active_deployments: (d.deployments || []).filter((dep) => ['queued', 'running'].includes(dep.status)).length,
+    open_learning_items: (d.learning_queue || []).filter((item) => ['queued', 'running'].includes(item.status)).length,
+    recent_audit_events: (d.audit_events || []).slice(-20).length,
+    sim_success_rate: simRate,
+  };
+}
+
+// Single seam: LIVE reads the API-built monitoring; OFFLINE recomputes from the
+// live collections so dashboards stay truthful after an offline write.
+function monitoringView(d) {
+  return state.live ? (d.monitoring || {}) : deriveMonitoring(d);
+}
+
 // Known MonitoringOverview metrics rendered as instrument tiles, in display order.
 // `sim_success_rate` is rendered as a gauge (handled separately); everything else
 // not listed here falls through to the #monitoring-list table fallback.
@@ -886,11 +934,16 @@ function requireNewEpisodeIdentity(datasetIdentifier, episodeId) {
   if (duplicate) throw new FieldValidationError('episode-id', `数据集 ${datasetIdentifier} 中已存在片段：${episodeId}`);
 }
 
-function requireNewLearningIdentity(episodeId, reason, priority) {
+function requireNewLearningIdentity(episodeId, reason, priority, datasetId) {
+  // Dedup tuple now includes the dataset (Fix item 9): the same episode_id may
+  // legitimately recur across datasets, so only reject an ACTIVE duplicate scoped
+  // to the same dataset when one is provided. (When datasetId is undefined the
+  // dataset clause collapses to true, preserving the prior episode-only contract.)
   const duplicate = state.data.learning_queue.find((item) => (
     item.episode_id === episodeId
     && item.reason === reason
     && item.priority === priority
+    && (datasetId === undefined || item.dataset_id === datasetId)
     && ['queued', 'running', 'open'].includes(item.status || 'queued')
   ));
   if (duplicate) throw new FieldValidationError('learning-episode', `学习队列已存在：${episodeId}`);
@@ -1014,6 +1067,14 @@ async function runAction(action) {
         const datasetId = textInput('training-dataset', '训练数据集');
         const payload = { name: textInput('training-name', '训练任务'), dataset_id: datasetId, base_model: textInput('training-base', '基础模型'), optimizer: value('training-optimizer') };
         assertOfflineReference(liveWrite, () => requireDataset(datasetId, 'training-dataset'));
+        // QC gate is WARN-ONLY (Fix item 8): if the resolved dataset has not passed
+        // the QC gate (trained_ready falsy), warn but PROCEED with the write — do not
+        // block. findDataset is non-throwing so a missing dataset stays the offline
+        // reference check's / the backend's concern, not this warning's.
+        const trainingDataset = findDataset(datasetId);
+        if (trainingDataset && !trainingDataset.trained_ready) {
+          window.toast('该数据集尚未通过 QC 门禁（仍可继续训练）', true);
+        }
         if (liveWrite) {
           await commitLiveWrite(() => apiWrite(API.training, payload));
         } else {
@@ -1064,13 +1125,21 @@ async function runAction(action) {
       }
       case 'enqueue-learning': {
         const episodeId = textInput('learning-episode', '学习片段');
+        const datasetId = textInput('learning-dataset', '所属数据集');
         const reason = textInput('learning-reason', '学习原因', 240);
         const priority = value('learning-priority');
         assertOfflineReference(liveWrite, () => {
           requireEpisode(episodeId, 'learning-episode');
-          requireNewLearningIdentity(episodeId, reason, priority);
+          requireNewLearningIdentity(episodeId, reason, priority, datasetId);
         });
-        const payload = { episode_id: episodeId, reason, priority };
+        // dataset_id key EXACTLY as the backend field expects (Fix item 9 frontend
+        // half). The backend LearningQueueItemCreate now carries dataset_id and the
+        // enqueue route resolves the episode WITHIN that dataset + dedups on it, so
+        // live POSTs succeed. NOTE: the backend resolves the episode dataset-scoped
+        // while this offline path resolves it globally (requireEpisode), so a default
+        // pair where the episode is not in the selected dataset can pass offline yet
+        // 422 live — inherent to the stricter backend scoping, out of item-9 scope.
+        const payload = { episode_id: episodeId, dataset_id: datasetId, reason, priority };
         if (liveWrite) {
           await commitLiveWrite(() => apiWrite(API.learning, payload));
         } else {
@@ -1484,9 +1553,10 @@ const MODULES = {
     ],
     createFields: () => `
       <div class="field"><label>学习片段</label><input class="input" id="learning-episode" value="${escapeHtml(firstField('episodes', 'episode_id', 'episode-000042'))}"></div>
+      <div class="field"><label>所属数据集</label><select class="sel" id="learning-dataset">${learningDatasetOptions()}</select></div>
       <div class="field"><label>回流原因</label><input class="input" id="learning-reason" value="滑移恢复失败"></div>
       <div class="field"><label>优先级</label><select class="sel" id="learning-priority">${optionList([['high', '高'], ['normal', '普通'], ['urgent', '紧急'], ['low', '低']])}</select></div>
-      <p class="hint">片段需已存在；同一片段的活跃回流不可重复</p>`,
+      <p class="hint">片段需已存在；同一数据集下同一片段的活跃回流不可重复</p>`,
   },
   audit: {
     collection: 'audit_events',
@@ -1530,6 +1600,13 @@ function firstName(collection, fallback) {
 function firstField(collection, field, fallback) {
   const item = (state.data?.[collection] || [])[0];
   return item ? (item[field] || fallback) : fallback;
+}
+// Learning-queue dataset scope (Fix item 9): a <select> of datasets by name so the
+// enqueue payload can carry dataset_id. Null-safe: the modal may open before state.
+function learningDatasetOptions() {
+  const datasets = state.data?.datasets || [];
+  if (!datasets.length) return '<option value="" disabled selected>暂无数据集</option>';
+  return datasets.map((dset, i) => `<option value="${escapeHtml(dset.name)}"${i === 0 ? ' selected' : ''}>${escapeHtml(dset.name)}</option>`).join('');
 }
 function fmtMetric(v) {
   const n = Number(v);
@@ -1588,7 +1665,7 @@ function ts(collection) {
 }
 
 function dataMetrics() {
-  const d = state.data, m = d.monitoring || {};
+  const d = state.data, m = monitoringView(d);
   return [
     { l:'数据集', v: m.dataset_count ?? d.datasets.length },
     { l:'片段', v: m.episode_count ?? d.episodes.length },
@@ -1641,7 +1718,7 @@ function renderDataTable() {
   const sortCls = (key) => s.sortKey === key ? ' sorted' : '';
   const head = `<div class="bulkbar" id="data-bulkbar"${s.selected.size ? '' : ' style="display:none"'}>
       <span><b id="data-bulkn">${s.selected.size}</b> 项已选</span><div class="grow"></div>
-      <button class="btn sm" id="data-bulk-qc">批量 QC</button></div>
+      <button class="btn sm" id="data-bulk-qc"${state.live ? '' : ' disabled title="需要连接实时后端"'}>批量 QC</button></div>
     <div class="table-scroll"><table class="ui-table" id="data-table">
       <thead><tr>
         <th style="width:38px"><span class="ck" id="ck-all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"></path></svg></span></th>
@@ -1838,11 +1915,37 @@ function openImportModal(dataset = {}) {
     submitAction: 'start-import',
     bodyHtml: `
       <div class="field"><label>目标数据集名称</label><input class="input" id="dataset-name" value="${escapeHtml(dataset.name || '')}"></div>
-      <div class="field"><label>来源 / 存储 URI</label><input class="input" id="dataset-uri" value="${escapeHtml(dataset.storage_uri || 's3://robot-lake/run-001')}"></div>
-      <p class="hint">使用真实 ingest（lerobot 格式）；导入任务进入队列</p>`,
+      <div class="field"><label>来源 / 存储 URI</label><input class="input" id="dataset-uri" placeholder="file:///abs/path/to/lerobot/root"></div>
+      <p class="hint">使用真实 ingest（lerobot 格式）：请填写可被 ingest 解析的根目录路径；导入任务进入队列</p>`,
     onSubmit: async () => {
       await runAction('start-import');
       if (!$('[aria-invalid="true"]', $('#modal-body'))) { closeModal(); window.flashSave('导入任务已创建'); }
+    },
+  });
+}
+
+// Create-episode modal (Fix item 2): the runAction 'create-episode' case + the
+// backend POST /episodes were already correct but had no UI; this wires the form.
+// Input IDs MUST match runAction exactly: episode-dataset / episode-id /
+// episode-cell / episode-frames (see runAction 'create-episode').
+function openCreateEpisodeModal() {
+  const datasets = state.data?.datasets || [];
+  const datasetOptions = datasets.length
+    ? datasets.map((dset, i) => `<option value="${escapeHtml(dset.name)}"${i === 0 ? ' selected' : ''}>${escapeHtml(dset.name)}</option>`).join('')
+    : '<option value="" disabled selected>暂无数据集</option>';
+  openModal({
+    title: '登记片段',
+    submitLabel: '登记片段',
+    submitAction: 'create-episode',
+    bodyHtml: `
+      <div class="field"><label>数据集</label><select class="sel" id="episode-dataset">${datasetOptions}</select></div>
+      <div class="field two"><div><label>片段 ID</label><input class="input" id="episode-id" value="episode-000043"></div>
+        <div><label>机器人单元</label><input class="input" id="episode-cell" value="cell-a"></div></div>
+      <div class="field"><label>帧数</label><input class="input num" id="episode-frames" type="text" inputmode="numeric" value="240"></div>
+      <p class="hint">数据集需已存在；片段 ID 在所属数据集内唯一</p>`,
+    onSubmit: async () => {
+      await runAction('create-episode');
+      if (!$('[aria-invalid="true"]', $('#modal-body'))) { closeModal(); window.flashSave('片段已登记'); }
     },
   });
 }
@@ -1855,7 +1958,7 @@ function bar(label, value, pct, isTag) {
 }
 
 function renderOverview() {
-  const d = state.data, m = d.monitoring || {};
+  const d = state.data, m = monitoringView(d);
   const annoPending = (d.annotation_tasks || []).filter((t) => ['review', 'rework', 'open'].includes(t.status)).length;
   const reviewQ = (d.annotation_tasks || []).filter((t) => t.status === 'review').length;
   const learnQ = (d.learning_queue || []).filter((t) => ['queued', 'open', 'running'].includes(t.status)).length;
@@ -2074,7 +2177,22 @@ function openListRowMenu(anchor, id, itemKey) {
 // they reuse the preserved apiWrite/commitLiveWrite/writeHeaders and are live-
 // only (offline state-machine semantics are out of scope — see build doc).
 async function transitionJob(collection, itemId, status, rbacAction) {
-  if (!state.live) { window.toast('状态流转需要连接实时后端', true); return; }
+  if (!state.live) {
+    // Offline branch (Fix item 4): advance the in-memory item through the SAME
+    // client JOB_TRANSITIONS map the row menu was built from, so an offline-created
+    // job can move queued->running->succeeded. Backend 409 is irrelevant offline.
+    const item = (state.data[collection] || []).find((r) => (r.id || r.name) === itemId);
+    if (!item) { window.toast('未找到记录', true); return; }
+    const allowed = JOB_TRANSITIONS[item.status || 'queued'] || [];
+    if (!allowed.includes(status)) { window.toast(`非法状态流转：${LABELS[item.status] || item.status || '排队中'} → ${LABELS[status] || status}`, true); return; }
+    item.status = status;
+    item.updated_at = new Date().toISOString();
+    appendLocalAudit(`${collection}.status`, itemId, status);
+    persistDemoState();
+    renderAll();
+    window.flashSave(`已转为「${LABELS[status] || status}」`);
+    return;
+  }
   const reason = writeBlockReason(rbacAction);
   if (reason) { window.toast(reason, true); return; }
   const base = COLLECTION_API[collection];
@@ -2088,7 +2206,18 @@ async function transitionJob(collection, itemId, status, rbacAction) {
 }
 
 async function activateModelRow(modelId) {
-  if (!state.live) { window.toast('激活模型需要连接实时后端', true); return; }
+  if (!state.live) {
+    // Offline branch (Fix item 5): mirror the backend's single-active invariant —
+    // set active=true on the target and active=false on all others, then persist.
+    const target = (state.data.models || []).find((m) => (m.id || m.name) === modelId);
+    if (!target) { window.toast('未找到模型', true); return; }
+    state.data.models.forEach((m) => { m.active = (m.id || m.name) === modelId; });
+    appendLocalAudit('model.activate', modelId, target.version || '');
+    persistDemoState();
+    renderAll();
+    window.flashSave('已激活为当前版本');
+    return;
+  }
   const reason = writeBlockReason('activate-model');
   if (reason) { window.toast(reason, true); return; }
   try {
@@ -2136,7 +2265,7 @@ function ensureMonitoringShell() {
 
 function renderMonitoringModule() {
   ensureMonitoringShell();
-  renderMonitoring(state.data.monitoring || {});
+  renderMonitoring(monitoringView(state.data));
   renderQcSummary();
 }
 
@@ -2227,6 +2356,12 @@ function renderActive() {
       createBtn.disabled = !state.ready || Boolean(reason);
       createBtn.title = reason || '';
     }
+    const createEpisodeBtn = $('#data-create-episode-btn');
+    if (createEpisodeBtn) {
+      const reason = writeBlockReason('create-episode');
+      createEpisodeBtn.disabled = !state.ready || Boolean(reason);
+      createEpisodeBtn.title = reason || '';
+    }
   } else if (activeModule === 'annotation') {
     // Annotation keeps its full static markup from index.html (the live
     // episode-viewer engine is its own concern). Do NOT overwrite its
@@ -2293,6 +2428,9 @@ function bindShell() {
 
   // create-dataset opener
   $('#data-create-btn').addEventListener('click', openCreateDatasetModal);
+  // create-episode opener (Fix item 2)
+  const createEpisodeBtn = $('#data-create-episode-btn');
+  if (createEpisodeBtn) createEpisodeBtn.addEventListener('click', openCreateEpisodeModal);
 
   // modal controls
   $('#modal-x').addEventListener('click', closeModal);

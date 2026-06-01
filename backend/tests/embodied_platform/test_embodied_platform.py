@@ -519,10 +519,14 @@ def test_rejects_orphan_references_for_pipeline_resources(tmp_path, monkeypatch)
         },
     ).status_code == 422
 
+    # A real (resolvable) dataset with no such episode keeps this an orphan-EPISODE
+    # 422 (the episode is not part of the dataset) rather than a missing-field 422.
+    orphan_dataset = _create_dataset(client, "orphan-learning-ds")
     assert client.post(
         "/api/embodied-platform/learning-queue",
         headers=_annotator_headers(),
         json={
+            "dataset_id": orphan_dataset["id"],
             "episode_id": "missing-episode",
             "reason": "hard-negative candidate",
             "priority": "normal",
@@ -1618,7 +1622,12 @@ def test_learning_queue_status_lifecycle_transitions_and_audits(tmp_path, monkey
     enqueued = client.post(
         "/api/embodied-platform/learning-queue",
         headers=_annotator_headers(),
-        json={"episode_id": "episode-learn", "reason": "low confidence", "priority": "high"},
+        json={
+            "dataset_id": dataset["id"],
+            "episode_id": "episode-learn",
+            "reason": "low confidence",
+            "priority": "high",
+        },
     )
     assert enqueued.status_code == 200, enqueued.text
     item = enqueued.json()
@@ -1810,7 +1819,12 @@ def test_learning_queue_rejects_duplicate_active_enqueue(tmp_path, monkeypatch):
     dataset = _create_dataset(client)
     _create_episode(client, dataset["id"], "episode-dedup")
 
-    payload = {"episode_id": "episode-dedup", "reason": "low confidence", "priority": "high"}
+    payload = {
+        "dataset_id": dataset["id"],
+        "episode_id": "episode-dedup",
+        "reason": "low confidence",
+        "priority": "high",
+    }
 
     first = client.post("/api/embodied-platform/learning-queue", headers=_annotator_headers(), json=payload)
     assert first.status_code == 200, first.text
@@ -1824,7 +1838,12 @@ def test_learning_queue_rejects_duplicate_active_enqueue(tmp_path, monkeypatch):
     other = client.post(
         "/api/embodied-platform/learning-queue",
         headers=_annotator_headers(),
-        json={"episode_id": "episode-dedup", "reason": "low confidence", "priority": "normal"},
+        json={
+            "dataset_id": dataset["id"],
+            "episode_id": "episode-dedup",
+            "reason": "low confidence",
+            "priority": "normal",
+        },
     )
     assert other.status_code == 200, other.text
 
@@ -2186,6 +2205,65 @@ def test_create_episode_allows_same_episode_id_across_datasets(tmp_path, monkeyp
         json={"dataset_id": alpha["id"], "episode_id": "episode_000000", "frame_count": 120},
     )
     assert dup.status_code == 409, dup.text
+
+
+def test_learning_queue_enqueue_is_dataset_scoped(tmp_path, monkeypatch):
+    """The learning-queue enqueue must resolve the episode WITHIN the named dataset,
+    not by a GLOBAL episode_id first-match. Two datasets each hold 'episode_000000':
+
+      - enqueuing for dataset B's episode resolves to B (not A);
+      - the SAME episode_id enqueued under A and under B both succeed — they are
+        distinct (dataset_id, episode_id) identities, not a false duplicate;
+      - a dataset_id that does NOT contain the episode -> 422 (orphan reference).
+    """
+    client = _client(tmp_path, monkeypatch)
+    alpha = _create_dataset(client, "alpha-ds")
+    beta = _create_dataset(client, "beta-ds")
+    # Both datasets legitimately hold the same episode_id.
+    _create_episode(client, alpha["id"], "episode_000000")
+    _create_episode(client, beta["id"], "episode_000000")
+    # An episode that exists ONLY in alpha, to prove the cross-dataset 422 guard.
+    _create_episode(client, alpha["id"], "alpha-only-ep")
+
+    payload = {"episode_id": "episode_000000", "reason": "low confidence", "priority": "high"}
+
+    # Enqueue for B's episode_000000 resolves to B (not A's global first-match).
+    enq_beta = client.post(
+        "/api/embodied-platform/learning-queue",
+        headers=_annotator_headers(),
+        json={"dataset_id": beta["id"], **payload},
+    )
+    assert enq_beta.status_code == 200, enq_beta.text
+    assert enq_beta.json()["dataset_id"] == beta["id"]
+
+    # The SAME episode_id under A is NOT a false duplicate — distinct dataset scope.
+    enq_alpha = client.post(
+        "/api/embodied-platform/learning-queue",
+        headers=_annotator_headers(),
+        json={"dataset_id": alpha["id"], **payload},
+    )
+    assert enq_alpha.status_code == 200, enq_alpha.text
+    assert enq_alpha.json()["dataset_id"] == alpha["id"]
+
+    # Both items persisted, each bound to its own dataset.
+    items = client.get("/api/embodied-platform/learning-queue").json()
+    assert {i["dataset_id"] for i in items} == {alpha["id"], beta["id"]}
+
+    # A within-scope exact duplicate IS rejected (the dedup key still works).
+    dup = client.post(
+        "/api/embodied-platform/learning-queue",
+        headers=_annotator_headers(),
+        json={"dataset_id": beta["id"], **payload},
+    )
+    assert dup.status_code == 409, dup.text
+
+    # An episode that exists only in alpha is 'not part of' beta -> 422.
+    orphan = client.post(
+        "/api/embodied-platform/learning-queue",
+        headers=_annotator_headers(),
+        json={"dataset_id": beta["id"], "episode_id": "alpha-only-ep", "reason": "x", "priority": "normal"},
+    )
+    assert orphan.status_code == 422, orphan.text
 
 
 def test_annotation_still_rejects_episode_id_absent_from_resolved_dataset(tmp_path, monkeypatch):

@@ -177,6 +177,7 @@ class Deployment(DeploymentCreate):
 
 
 class LearningQueueItemCreate(StrictModel):
+    dataset_id: str = Field(min_length=1, max_length=120)
     episode_id: str = Field(min_length=1)
     reason: str = Field(min_length=1, max_length=240)
     priority: LearningPriority = "normal"
