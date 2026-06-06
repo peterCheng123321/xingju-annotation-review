@@ -18,6 +18,22 @@ from .embodied.routes import router as embodied_router
 logger = logging.getLogger(__name__)
 _db_startup_error: str | None = None
 
+_DEFAULT_CORS_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:5500",
+    "http://localhost:5500",
+]
+
+
+def _cors_origins() -> list[str]:
+    raw = os.environ.get("XINGJU_CORS_ORIGINS", "")
+    parsed = [o.strip() for o in raw.split(",") if o.strip()]
+    return parsed or _DEFAULT_CORS_ORIGINS
+
+
+CORS_ORIGINS = _cors_origins()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -44,12 +60,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:8000",
-        "http://localhost:8000",
-        "http://127.0.0.1:5500",
-        "http://localhost:5500",
-    ],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
