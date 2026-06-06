@@ -9,10 +9,8 @@ against the output of this builder.
 from __future__ import annotations
 
 import json
-from pathlib import Path
-
-
 import subprocess
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -21,9 +19,16 @@ CAMERA_KEY = "observation.images.exterior_image_1_left"
 STATE_DIM = 7
 TASK_TEXT = "pick up the cube"
 
+_EP_LEN = 8  # frames per episode (kept tiny so the mp4 is small/fast)
+
 
 def build_synthetic_lerobot_dataset(
-    tmp_path: Path, *, n_episodes: int = 2, fps: int = 10
+    tmp_path: Path,
+    *,
+    n_episodes: int = 2,
+    fps: int = 10,
+    start_index: int = 0,
+    with_video: bool = True,
 ) -> Path:
     """Write a minimal valid LeRobotDataset v3.0 to tmp_path/dataset and return it.
 
@@ -31,13 +36,18 @@ def build_synthetic_lerobot_dataset(
       meta/info.json
       meta/episodes/chunk-000/file-000.parquet   (one row per episode)
       data/chunk-000/file-000.parquet            (observation.state rows)
-      videos/<CAMERA_KEY>/chunk-000/file-000.mp4  (tiny real mp4)
+      videos/<CAMERA_KEY>/chunk-000/file-000.mp4  (tiny real mp4; skipped if with_video=False)
 
-    Each episode is EP_LEN frames. Per-episode video timestamps run
-    [episode_index*EP_SECONDS, (episode_index+1)*EP_SECONDS). dataset_from/to_index
-    slice the concatenated data parquet.
+    Each episode is _EP_LEN frames. Per-episode video timestamps run
+    [ep_offset*EP_SECONDS, (ep_offset+1)*EP_SECONDS). dataset_from/to_index
+    slice the concatenated data parquet (always 0-based regardless of start_index).
+
+    start_index: first value written to the episode_index column (default 0).
+      Use a non-zero start_index in tests to distinguish value-lookup from
+      positional indexing.
+    with_video: when False, skip ffmpeg mp4 generation. Set False for pure
+      reader tests that never touch mp4 files.
     """
-    EP_LEN = 8  # frames per episode (kept tiny so the mp4 is small/fast)
     root = tmp_path / "dataset"
 
     # --- meta/info.json (real v3.0 shape, single camera + observation.state) ---
@@ -45,7 +55,7 @@ def build_synthetic_lerobot_dataset(
         "codebase_version": "v3.0",
         "robot_type": "unknown",
         "total_episodes": n_episodes,
-        "total_frames": EP_LEN * n_episodes,
+        "total_frames": _EP_LEN * n_episodes,
         "fps": fps,
         "chunks_size": 1000,
         "data_path": "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet",
@@ -76,13 +86,14 @@ def build_synthetic_lerobot_dataset(
     info_path.write_text(json.dumps(info, indent=2))
 
     # --- meta/episodes parquet (per-episode offsets) ---
-    ep_seconds = EP_LEN / fps
+    # episode_index is offset by start_index; data indices are always 0-based.
+    ep_seconds = _EP_LEN / fps
     episode_index, from_idx, to_idx, length, from_ts, to_ts, tasks = [], [], [], [], [], [], []
     for ep in range(n_episodes):
-        episode_index.append(ep)
-        from_idx.append(ep * EP_LEN)
-        to_idx.append((ep + 1) * EP_LEN)
-        length.append(EP_LEN)
+        episode_index.append(start_index + ep)
+        from_idx.append(ep * _EP_LEN)
+        to_idx.append((ep + 1) * _EP_LEN)
+        length.append(_EP_LEN)
         from_ts.append(ep * ep_seconds)
         to_ts.append((ep + 1) * ep_seconds)
         tasks.append([TASK_TEXT])  # list<string> — reader does tasks[i][0]
@@ -103,7 +114,7 @@ def build_synthetic_lerobot_dataset(
     pq.write_table(eps_table, eps_path)
 
     # --- data parquet (observation.state, one list[float] per frame) ---
-    n_frames = EP_LEN * n_episodes
+    n_frames = _EP_LEN * n_episodes
     state_rows = [[float(i + j * 0.1) for j in range(STATE_DIM)] for i in range(n_frames)]
     data_table = pa.table(
         {"observation.state": pa.array(state_rows, type=pa.list_(pa.float32()))}
@@ -113,28 +124,27 @@ def build_synthetic_lerobot_dataset(
     pq.write_table(data_table, data_path)
 
     # --- one tiny real mp4 (ffmpeg testsrc) for the Phase 2 materializer ---
-    mp4_path = root / "videos" / CAMERA_KEY / "chunk-000" / "file-000.mp4"
-    mp4_path.parent.mkdir(parents=True, exist_ok=True)
-    total_seconds = ep_seconds * n_episodes
-    subprocess.run(
-        [
-            "ffmpeg", "-y",
-            "-f", "lavfi",
-            "-i", f"testsrc=size=320x180:rate={fps}:duration={total_seconds:.3f}",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an",
-            str(mp4_path),
-        ],
-        check=True,
-        capture_output=True,
-    )
+    if with_video:
+        mp4_path = root / "videos" / CAMERA_KEY / "chunk-000" / "file-000.mp4"
+        mp4_path.parent.mkdir(parents=True, exist_ok=True)
+        total_seconds = ep_seconds * n_episodes
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-f", "lavfi",
+                "-i", f"testsrc=size=320x180:rate={fps}:duration={total_seconds:.3f}",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an",
+                str(mp4_path),
+            ],
+            check=True,
+            capture_output=True,
+        )
 
     return root
 
 
 def _self_test_fixture_loads(tmp_path: Path) -> None:
     """Self-test (invoked by test_fixtures.py): the written dataset is valid."""
-    import pyarrow.parquet as pq
-
     root = build_synthetic_lerobot_dataset(tmp_path, n_episodes=2, fps=10)
 
     info = json.loads((root / "meta" / "info.json").read_text())
@@ -151,7 +161,6 @@ def _self_test_fixture_loads(tmp_path: Path) -> None:
     assert t.column("episode_index").to_pylist() == [0, 1]
     # The tasks column MUST be list<string>, not scalar string: the reader does
     # tasks[i][0]. A scalar would pass a naive write and break the reader.
-    import pyarrow as pa
     assert pa.types.is_list(t.schema.field("tasks").type)
     assert t.column("tasks").to_pylist()[0] == ["pick up the cube"]
 

@@ -39,15 +39,21 @@ def _camera_keys(info: dict) -> list[str]:
 
 
 def _episodes_table_path(dataset_root: Path) -> Path:
-    """First meta/episodes parquet (chunked layout: chunk-000/file-000.parquet).
+    """Return the single meta/episodes parquet chunk (chunk-000/file-000.parquet).
 
-    rglob so this generalizes past the single-file synthetic fixture to real
-    multi-chunk datasets.
+    Only a single-chunk episodes parquet is supported today.
+    Multi-chunk concat (for datasets with >chunks_size episodes) is a
+    later-phase TODO; passing multiple chunks here would silently drop rows,
+    so we fail loud instead.
     """
     matches = sorted((dataset_root / "meta" / "episodes").rglob("*.parquet"))
     if not matches:
         raise FileNotFoundError(
             f"no meta/episodes parquet under {dataset_root}"
+        )
+    if len(matches) > 1:
+        raise NotImplementedError(
+            f"multi-chunk episodes parquet not yet supported; found {len(matches)} chunks under {dataset_root}"
         )
     return matches[0]
 
