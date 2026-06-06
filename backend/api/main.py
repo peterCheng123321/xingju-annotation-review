@@ -3,9 +3,12 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import logging
+import os
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from .db import close_pool, conn, open_pool
 from .events import router as events_router
@@ -54,6 +57,28 @@ app.add_middleware(
 
 app.include_router(events_router)
 app.include_router(embodied_router)
+
+# Static serving for the embodied labeler:
+#  - /embodied-cache : materialized episode bundles (clip.mp4, sprite.png,
+#    proprio.json, episode_meta.json) under XINGJU_EMBODIED_CACHE_ROOT.
+#  - /embodied-assets : the built-in demo clip shipped in assets/embodied.
+# check_dir=False so the cache dir can be created lazily by the first
+# materialize() call without crashing app startup.
+_cache_dir = os.environ.get(
+    "XINGJU_EMBODIED_CACHE_ROOT",
+    str(Path(__file__).resolve().parents[1] / "data" / "embodied_cache"),
+)
+_demo_dir = Path(__file__).resolve().parents[2] / "assets" / "embodied"
+app.mount(
+    "/embodied-cache",
+    StaticFiles(directory=_cache_dir, check_dir=False),
+    name="embodied-cache",
+)
+app.mount(
+    "/embodied-assets",
+    StaticFiles(directory=str(_demo_dir), check_dir=False),
+    name="embodied-assets",
+)
 
 
 async def _db_health_detail() -> str | None:

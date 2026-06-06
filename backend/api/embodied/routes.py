@@ -2,6 +2,9 @@
 
 POST /api/embodied/segments  — full-replace write of a labeler's segment list
 GET  /api/embodied/segments  — read current segments for an episode+annotator pair
+GET  /api/embodied/datasets  — list available datasets
+GET  /api/embodied/datasets/{dataset_id}/episodes  — list episodes in a dataset
+GET  /api/embodied/datasets/{dataset_id}/episodes/{episode_index}  — episode bundle
 
 Output path mirrors a LeRobot dataset:
   <DATA_ROOT>/<episode_id>/meta/annotations/<annotator_id>/subtask_segments.v1.jsonl
@@ -10,14 +13,31 @@ XINGJU_EMBODIED_DATA_ROOT env var (used by tests to redirect to tmp_path).
 """
 from __future__ import annotations
 
+import json
+import logging
 import os
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, ValidationError
 
 from .schema import SubtaskSegment
+from .datasets import DEMO_ROOT, DatasetInfo, list_datasets, dataset_root_for
+from .lerobot_reader import list_episodes
+from .episode_materializer import materialize
+
+
+logger = logging.getLogger(__name__)
+
+
+# TODO(auth): replace this header-equals-body check with a real per-annotator
+# token (signed cookie or bearer JWT) issued by the platform login flow. The
+# current check is defense-in-depth only — it rejects co-resident origins that
+# tamper with the request body, but a caller who knows the annotator_id can
+# still forge the header. Localhost-only CORS (see api/main.py) is what keeps
+# this safe today; this header gap will become real the moment CORS opens up.
 
 
 router = APIRouter(prefix="/api/embodied", tags=["embodied"])
@@ -28,6 +48,115 @@ def _data_root() -> Path:
         "XINGJU_EMBODIED_DATA_ROOT",
         Path(__file__).resolve().parents[2] / "data" / "embodied",
     ))
+
+
+def _cache_root() -> Path:
+    return Path(os.environ.get(
+        "XINGJU_EMBODIED_CACHE_ROOT",
+        Path(__file__).resolve().parents[2] / "data" / "embodied_cache",
+    ))
+
+
+def _cache_url(bundle_file: Path, cache_root: Path) -> str:
+    # Build the /embodied-cache URL for one materialized file WITHOUT assuming
+    # the materializer's internal cache-slug scheme. The bundle's clip/sprite/
+    # proprio all live under cache_root/<...>/ep<ix>/; we just make the file
+    # path relative to cache_root and prefix the static mount. This stays
+    # correct even if Phase 2 changes how it names <dataset_id>.
+    rel = bundle_file.resolve().relative_to(cache_root.resolve())
+    return "/embodied-cache/" + rel.as_posix()
+
+
+def _load_gold(dataset_root: Path, episode_index: int) -> list[dict] | None:
+    """Return gold segments for one episode, or None when no _gold file exists.
+
+    Gold lives at <root>/meta/annotations/_gold/subtask_segments.v1.jsonl
+    (fork-native, all episodes in one file). Filter to this episode_index.
+    Tolerate malformed lines the same way GET /segments does — skip, don't 500.
+    """
+    path = dataset_root / "meta" / "annotations" / "_gold" / "subtask_segments.v1.jsonl"
+    if not path.exists():
+        return None
+    out: list[dict] = []
+    with path.open() as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                seg = SubtaskSegment.model_validate_json(line)
+            except ValidationError as exc:
+                logger.warning("dropping malformed gold line in %s: %s", path, exc)
+                continue
+            if seg.episode_index == episode_index:
+                out.append(seg.model_dump(mode="json"))
+    return out
+
+
+def _has_annotations(dataset_root: Path, episode_index: int) -> bool:
+    """True iff any annotator (excluding _gold) has a segment for this episode."""
+    ann_dir = dataset_root / "meta" / "annotations"
+    if not ann_dir.is_dir():
+        return False
+    for sub in ann_dir.iterdir():
+        if not sub.is_dir() or sub.name == "_gold":
+            continue
+        f = sub / "subtask_segments.v1.jsonl"
+        if not f.exists():
+            continue
+        with f.open() as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    seg = SubtaskSegment.model_validate_json(line)
+                except ValidationError:
+                    continue
+                if seg.episode_index == episode_index:
+                    return True
+    return False
+
+
+# --- Demo dataset ---------------------------------------------------------
+# The built-in "demo" dataset is NOT a recorded LeRobotDataset: assets/embodied
+# is prep_embodied_demo.py's OUTPUT (demo_episode.mp4, sprite.png,
+# demo_episode.gripper.json, episode_meta.json, gold_segments.json) and has no
+# meta/info.json or meta/episodes/*.parquet for the reader/materializer to read.
+# So the demo path is served directly off those files via the /embodied-assets
+# static mount, bypassing list_episodes/materialize entirely.
+
+def _demo_meta() -> dict:
+    return json.loads((DEMO_ROOT / "episode_meta.json").read_text())
+
+
+def _demo_gold() -> list[dict]:
+    # assets/embodied/gold_segments.json is a JSON ARRAY of
+    # {start_frame,end_frame,skill_id,instruction_text} — the legacy demo shape,
+    # not annotator JSONL. Returned as-is for the labeler's gold overlay.
+    return json.loads((DEMO_ROOT / "gold_segments.json").read_text())
+
+
+def _demo_episode_summary() -> dict:
+    meta = _demo_meta()
+    return {
+        "episode_index": meta.get("episode_index", 0),
+        "task": meta.get("task", ""),
+        "length": meta.get("total_frames", 0),
+        "fps": meta.get("fps", 0),
+        "has_annotations": False,
+    }
+
+
+def _demo_bundle() -> dict:
+    meta = _demo_meta()
+    return {
+        "video_url": "/embodied-assets/demo_episode.mp4",
+        "sprite_url": "/embodied-assets/sprite.png",
+        "proprio_url": "/embodied-assets/demo_episode.gripper.json",
+        "meta": meta,
+        "gold": _demo_gold(),
+    }
 
 
 def _segments_path(episode_id: str, annotator_id: UUID) -> Path:
@@ -41,12 +170,21 @@ class SegmentsRequest(BaseModel):
 
 
 class SegmentsResponse(BaseModel):
+    # `path` removed: leaking the server filesystem layout to the browser
+    # served no client purpose and gave a free recon hint to anyone who
+    # could reach the endpoint.
     written: int
-    path: str
 
 
 @router.post("/segments", response_model=SegmentsResponse)
-def post_segments(req: SegmentsRequest) -> SegmentsResponse:
+def post_segments(
+    req: SegmentsRequest,
+    x_annotator_id: UUID = Header(..., alias="X-Annotator-Id"),
+) -> SegmentsResponse:
+    # Defense-in-depth: body annotator_id and header must agree, so a
+    # body-tampering attempt from a co-resident origin fails closed.
+    if x_annotator_id != req.annotator_id:
+        raise HTTPException(status_code=403, detail="annotator_id mismatch")
     out = _segments_path(req.episode_id, req.annotator_id)
     out.parent.mkdir(parents=True, exist_ok=True)
     # Atomic write: serialize to a sibling .tmp, fsync to flush the page cache,
@@ -70,14 +208,20 @@ def post_segments(req: SegmentsRequest) -> SegmentsResponse:
         except OSError:
             pass
         raise
-    return SegmentsResponse(written=len(req.segments), path=str(out))
+    return SegmentsResponse(written=len(req.segments))
 
 
 @router.get("/segments", response_model=list[SubtaskSegment])
 def get_segments(
     episode_id: str = Query(..., min_length=1, pattern=r"^[A-Za-z0-9_-]+$"),
     annotator_id: UUID = Query(...),
+    x_annotator_id: UUID = Header(..., alias="X-Annotator-Id"),
 ) -> list[SubtaskSegment]:
+    # Defense-in-depth: caller must echo the queried annotator_id in the
+    # header so a co-resident origin can't read another annotator's labels
+    # just by guessing the UUID.
+    if x_annotator_id != annotator_id:
+        raise HTTPException(status_code=403, detail="annotator_id mismatch")
     path = _segments_path(episode_id, annotator_id)
     if not path.exists():
         return []
@@ -85,6 +229,61 @@ def get_segments(
     with path.open() as f:
         for line in f:
             line = line.strip()
-            if line:
+            if not line:
+                continue
+            # Tolerate pre-existing legacy lines that fail the current
+            # validator (e.g. degenerate start==end written before that
+            # invariant was enforced). Skipping with a warning keeps the
+            # page loadable; rejecting the whole file would strand the
+            # annotator behind an opaque 500. The POST path still rejects
+            # new bad input, so this only degrades gracefully on read.
+            try:
                 out.append(SubtaskSegment.model_validate_json(line))
+            except ValidationError as exc:
+                logger.warning(
+                    "dropping malformed segment line in %s: %s", path, exc
+                )
     return out
+
+
+@router.get("/datasets", response_model=list[DatasetInfo])
+def get_datasets() -> list[DatasetInfo]:
+    return list_datasets()
+
+
+@router.get("/datasets/{dataset_id}/episodes")
+def get_dataset_episodes(dataset_id: str) -> list[dict]:
+    if dataset_id == "demo":
+        # Zero-config default: served directly from assets/embodied, not the reader.
+        return [_demo_episode_summary()]
+    root = dataset_root_for(dataset_id)  # raises HTTPException(404) on unknown id
+    out: list[dict] = []
+    for ep in list_episodes(root):
+        out.append({
+            "episode_index": ep.episode_index,
+            "task": ep.task,
+            "length": ep.length,
+            "fps": ep.fps,
+            "has_annotations": _has_annotations(root, ep.episode_index),
+        })
+    return out
+
+
+@router.get("/datasets/{dataset_id}/episodes/{episode_index}")
+def get_dataset_episode(dataset_id: str, episode_index: int) -> JSONResponse:
+    if dataset_id == "demo":
+        # The demo has exactly one episode (index 0); reject anything else 404.
+        if episode_index != 0:
+            raise HTTPException(status_code=404, detail="demo has only episode 0")
+        return JSONResponse(_demo_bundle())
+    root = dataset_root_for(dataset_id)  # raises HTTPException(404) on unknown id
+    cache_root = _cache_root()
+    bundle = materialize(root, episode_index, cache_root=cache_root)
+    meta = json.loads(bundle.meta.read_text())
+    return JSONResponse({
+        "video_url": _cache_url(bundle.clip, cache_root),
+        "sprite_url": _cache_url(bundle.sprite, cache_root),
+        "proprio_url": _cache_url(bundle.proprio, cache_root),
+        "meta": meta,
+        "gold": _load_gold(root, episode_index),
+    })
