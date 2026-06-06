@@ -52,6 +52,26 @@ def test_list_episodes_for_recorded(recorded_client):
     assert ep0["has_annotations"] is False
 
 
+def test_list_episodes_has_annotations_true_when_annotator_file_present(recorded_client):
+    client, ds_root, _ = recorded_client
+    annotator_id = "11111111-1111-1111-1111-111111111111"
+    ann_dir = ds_root / "meta" / "annotations" / annotator_id
+    ann_dir.mkdir(parents=True, exist_ok=True)
+    seg_line = (
+        f'{{"annotator_id":"{annotator_id}",'
+        '"episode_index":0,"start_frame":0,"end_frame":2,"skill_id":"reach"}\n'
+    )
+    (ann_dir / "subtask_segments.v1.jsonl").write_text(seg_line)
+    r = client.get("/api/embodied/datasets/recorded/episodes")
+    assert r.status_code == 200, r.text
+    eps = r.json()
+    ep0 = next(e for e in eps if e["episode_index"] == 0)
+    assert ep0["has_annotations"] is True
+    # Episode 1 has no annotation — must remain False.
+    ep1 = next(e for e in eps if e["episode_index"] == 1)
+    assert ep1["has_annotations"] is False
+
+
 def test_list_episodes_unknown_dataset_404(recorded_client):
     client, _, _ = recorded_client
     r = client.get("/api/embodied/datasets/bogus/episodes")
