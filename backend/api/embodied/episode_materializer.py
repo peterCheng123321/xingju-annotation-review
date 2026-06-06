@@ -58,7 +58,11 @@ def _ffprobe_frame_count(mp4: Path) -> int:
         "ffprobe", "-v", "0", "-select_streams", "v:0", "-count_frames",
         "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(mp4),
     ])
-    return int(res.stdout.strip())
+    raw = res.stdout.strip()
+    try:
+        return int(raw)
+    except ValueError:
+        raise RuntimeError(f"ffprobe returned unexpected frame count: {raw!r}") from None
 
 
 def _default_state_dim(dataset_root: Path) -> int:
@@ -131,10 +135,10 @@ def materialize(
 ) -> BundlePaths:
     """Materialize one episode into cache_root/<dataset_id>/ep<index>/.
 
-    Idempotent: if all four bundle files already exist, return immediately
-    without invoking ffmpeg. Camera/channel defaults resolve from the Phase-1
-    reader and info.json. Raises RuntimeError if ffmpeg/ffprobe is missing or
-    fails.
+    Idempotent: if the `.complete` sentinel exists inside the output dir,
+    return immediately without invoking ffmpeg. Camera/channel defaults resolve
+    from the Phase-1 reader and info.json. Raises RuntimeError if
+    ffmpeg/ffprobe is missing or fails.
     """
     dataset_root = Path(dataset_root)
     dataset_id = dataset_root.name
@@ -146,8 +150,8 @@ def materialize(
         meta=out_dir / "episode_meta.json",
     )
 
-    # Idempotent skip — all four present, no work.
-    if all(p.exists() for p in (bundle.clip, bundle.proprio, bundle.sprite, bundle.meta)):
+    # Idempotent skip — sentinel present means a prior run completed cleanly.
+    if (out_dir / ".complete").exists():
         return bundle
 
     _require("ffmpeg")
@@ -155,7 +159,7 @@ def materialize(
 
     ep = get_episode_meta(dataset_root, episode_index)
     camera = camera_key or ep.camera_keys[0]
-    channels = proprio_channels or [_default_state_dim(dataset_root)]
+    channels = proprio_channels if proprio_channels is not None else [_default_state_dim(dataset_root)]
     duration = ep.to_timestamp - ep.from_timestamp
     src_mp4 = dataset_root / "videos" / camera / "chunk-000" / "file-000.mp4"
 
@@ -178,5 +182,8 @@ def materialize(
         "camera": camera,
         "task": ep.task,
     }))
+
+    # Completion sentinel — written last so partial/crashed runs leave no .complete.
+    (out_dir / ".complete").write_text("1")
 
     return bundle

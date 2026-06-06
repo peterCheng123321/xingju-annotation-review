@@ -103,8 +103,22 @@ def test_idempotent_second_call_is_noop(dataset_root, tmp_path):
         assert p.stat().st_mtime_ns == m, f"{p} was rewritten on idempotent call"
 
 
-def test_missing_ffmpeg_raises_runtimeerror(dataset_root, tmp_path, monkeypatch):
+@pytest.mark.parametrize("missing", ["ffmpeg", "ffprobe"])
+def test_missing_tool_raises_runtimeerror(dataset_root, tmp_path, monkeypatch, missing):
     import api.embodied.episode_materializer as mod
-    monkeypatch.setattr(mod.shutil, "which", lambda name: None)
-    with pytest.raises(RuntimeError, match="ffmpeg"):
+    monkeypatch.setattr(mod.shutil, "which", lambda name: None if name == missing else f"/usr/bin/{name}")
+    with pytest.raises(RuntimeError, match=missing):
         materialize(dataset_root, 0, cache_root=tmp_path / "cache")
+
+
+def test_incomplete_bundle_is_rebuilt(dataset_root, tmp_path):
+    """A crashed run (no .complete) causes the next call to rebuild, not return stale data."""
+    cache = tmp_path / "cache"
+    first = materialize(dataset_root, 0, cache_root=cache)
+    sentinel = first.clip.parent / ".complete"
+    assert sentinel.exists(), ".complete not written after successful materialize"
+    sentinel.unlink()  # simulate a crash after writing files but before sentinel
+    clip_mtime_before = first.clip.stat().st_mtime_ns
+    second = materialize(dataset_root, 0, cache_root=cache)
+    assert second.clip.stat().st_mtime_ns != clip_mtime_before, "clip was not rebuilt after .complete removal"
+    assert sentinel.exists(), ".complete not re-created after rebuild"
