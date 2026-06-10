@@ -72,4 +72,16 @@ assert(glue.includes('/api/embodied/datasets'), 'episode tree must come from the
 assert(!consoleJs.includes('.innerHTML'), 'console.js must not use innerHTML (XSS guard)');
 assert(!glue.includes('.innerHTML'), 'embodied-console.js must not use innerHTML (XSS guard)');
 
+const ops = read('ops.html');
+assert(!/<header class="app-header/.test(ops), 'ops console must not have a top app header');
+assert(/<body[^>]*class="[^"]*console/.test(ops), 'ops page must opt into the console scope');
+assert(ops.includes('class="console-chassis"'), 'ops page must use the chassis grid');
+assert(ops.includes('id="pipeline-diagram"'), 'ops viewport must carry the transit-line pipeline diagram');
+assert(ops.includes('id="event-log"'), 'ops left rail must carry the live event log');
+assert(ops.includes('id="ops-inspector"'), 'ops must have a selection-driven inspector');
+assert(ops.includes('embodied.html'), 'ops mode strip must link to the labeler');
+const opsJs = read('assets/console/ops.js');
+assert(opsJs.includes("from './console.js'"), 'ops must reuse the shared console module');
+assert(opsJs.includes('MOCK'), 'ops data is in-page mock data — no backend writes');
+
 console.log('Console design audit passed');

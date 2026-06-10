@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>工作台 · 星聚任务控制台</title>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="assets/console/console.css?v=1">
+    <style>
+        /* page-local minimum: console.css owns the system */
+        body { margin: 0; font-family: "IBM Plex Sans SC", sans-serif; font-size: 14px; }
+        .ops-panel { padding: 12px 16px; border-bottom: 1px solid var(--ds-line); }
+        .ops-panel h2 { font-size: 14px; font-weight: 600; color: var(--ds-ink); margin: 0 0 10px; }
+    </style>
+</head>
+<body class="console">
+    <div class="console-chassis">
+        <aside class="console-tree" aria-label="组织与项目">
+            <div class="console-rail-section">
+                <div class="console-rail-title">XINGJU<span style="color:var(--ds-accent)">_</span>OPS</div>
+            </div>
+            <nav id="org-tree" class="console-rail-section" aria-label="项目与批次"></nav>
+            <div class="console-rail-section">
+                <div class="console-rail-title">EVENT LOG</div>
+                <div id="event-log" aria-live="polite"></div>
+            </div>
+        </aside>
+
+        <section class="console-viewport">
+            <div class="ops-panel">
+                <h2>进行中的管线</h2>
+                <svg id="pipeline-diagram" width="100%" height="120" role="img" aria-label="标注管线各阶段实时计数"></svg>
+            </div>
+            <div class="ops-panel">
+                <h2>到期批次</h2>
+                <table class="console-table" id="batch-table" aria-label="到期批次"></table>
+            </div>
+            <div class="ops-panel">
+                <h2>审核员产能</h2>
+                <table class="console-table" id="reviewer-table" aria-label="审核员产能"></table>
+            </div>
+        </section>
+
+        <aside class="console-inspector" aria-label="检查器">
+            <div class="console-rail-section">
+                <div class="console-rail-title">INSPECTOR</div>
+                <div id="ops-inspector"><p style="font-size:13px;color:var(--ds-ink-faint)">选择左侧批次或表格行查看详情</p></div>
+            </div>
+        </aside>
+
+        <section class="console-conductor" style="padding:8px 16px;">
+            <span class="console-rail-title">今日 · 2026-06-10</span>
+            <span id="ticker" style="font-size:13px;color:var(--ds-ink-soft)"></span>
+        </section>
+
+        <footer class="console-bottombar">
+            <nav class="console-modes" aria-label="模式">
+                <a class="console-mode" aria-current="page" href="#"><i class="fa fa-th-large" aria-hidden="true"></i> 工作台</a>
+                <a class="console-mode" href="embodied.html"><i class="fa fa-pencil" aria-hidden="true"></i> 标注</a>
+                <a class="console-mode" href="index.html#annotation"><i class="fa fa-check-square-o" aria-hidden="true"></i> 质检</a>
+                <a class="console-mode" href="index.html#stats"><i class="fa fa-bar-chart" aria-hidden="true"></i> 统计</a>
+                <a class="console-mode" href="index.html#marketplace"><i class="fa fa-exchange" aria-hidden="true"></i> 市场</a>
+            </nav>
+            <div class="console-status">
+                <span>⌘K 命令</span>
+                <span>原型数据 · 不写入后端</span>
+            </div>
+        </footer>
+    </div>
+    <script src="assets/console/ops.js?v=1" type="module"></script>
+</body>
+</html>
