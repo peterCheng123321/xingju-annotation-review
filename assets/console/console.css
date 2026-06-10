@@ -224,3 +224,8 @@
 .embodied-page.console .skill-select option { background-color: var(--ds-surface-sunk) !important; color: var(--ds-ink) !important; }
 /* .console-status help button: remove right border, add left instead (rightmost item) */
 .console-status .console-mode { border-right: 0; border-left: 1px solid var(--ds-line); }
+
+/* Instrument rule: transport controls stay visible without scrolling. The
+   video's inline height (54vh) was sized for the old single-column page;
+   !important because inline style. 38vh leaves room for controls + scrub. */
+.console #video { height: min(38vh, 360px) !important; }
