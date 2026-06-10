@@ -67,4 +67,9 @@ const glue = read('assets/console/embodied-console.js');
 assert(glue.includes("from './console.js'"), 'labeler wiring must reuse the shared console module');
 assert(glue.includes('/api/embodied/datasets'), 'episode tree must come from the dataset registry');
 
+// WHY: these two files are the exact injection surface for registry-sourced
+// strings (task names, dataset labels) — pin the textContent-only discipline.
+assert(!consoleJs.includes('.innerHTML'), 'console.js must not use innerHTML (XSS guard)');
+assert(!glue.includes('.innerHTML'), 'embodied-console.js must not use innerHTML (XSS guard)');
+
 console.log('Console design audit passed');

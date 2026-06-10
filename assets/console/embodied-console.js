@@ -63,7 +63,7 @@ const EP_RE = /^(?:ep\s*)?(\d+)$/i;
 initCmdk([
     {
         id: 'jump',
-        match: (q) => EP_RE.test(q) || episodeEntries.some((e) => `${e.ds} ${e.task}`.toLowerCase().includes(q) && q.length > 1),
+        match: (q) => !q || EP_RE.test(q) || episodeEntries.some((e) => `${e.ds} ${e.task}`.toLowerCase().includes(q) && q.length > 1),
         label: (q) => {
             const m = q.match(EP_RE);
             if (m) return `跳转回合 ep ${m[1]}`;
@@ -78,7 +78,8 @@ initCmdk([
                 // the first non-demo dataset; otherwise stay on the current dataset.
                 const targetDs = CURRENT_DS !== 'demo' ? CURRENT_DS
                     : (episodeEntries.find((e) => e.ds !== 'demo')?.ds || CURRENT_DS);
-                return gotoEpisode(targetDs, parseInt(m[1], 10));
+                // demo has exactly one episode; don't emit a misleading ?episode=N URL
+                return gotoEpisode(targetDs, targetDs === 'demo' ? 0 : parseInt(m[1], 10));
             }
             const hit = episodeEntries.find((e) => `${e.ds} ${e.task}`.toLowerCase().includes(q));
             if (hit) gotoEpisode(hit.ds, hit.ix);

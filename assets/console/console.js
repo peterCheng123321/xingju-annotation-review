@@ -81,7 +81,9 @@ export function initCmdk(commands) {
 export function renderTree(container, groups, filter = '') {
     container.textContent = '';
     for (const g of groups) {
-        const head = el('div', 'console-node', '');
+        const head = el('button', 'console-node');
+        head.type = 'button';
+        head.setAttribute('aria-expanded', 'true');   // groups are always expanded today
         head.append(el('span', '', `▾ ${g.label}`), el('span', 'console-node-meta', g.meta || ''));
         container.appendChild(head);
         const kids = el('div', 'console-node-group');
