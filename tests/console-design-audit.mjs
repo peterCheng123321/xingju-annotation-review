@@ -54,4 +54,17 @@ assert(
   `CJK floor: sub-13px font-size outside .console-micro/.console-mono-*: ${cjkViolations.map((x) => `${x.selector} (${x.v}px)`).join(', ')}`
 );
 
+const consoleJs = read('assets/console/console.js');
+assert(consoleJs.includes('export function initCmdk'), 'console.js must export the palette factory');
+assert(consoleJs.includes('export function renderTree'), 'console.js must export the tree renderer');
+// Palette is keyboard-first but must stay mouse-discoverable (click items work).
+assert(consoleJs.includes("addEventListener('click'"), 'palette items must be clickable');
+
+const labelerHtml = read('embodied.html');
+assert(labelerHtml.includes('assets/console/embodied-console.js'), 'labeler must load its console wiring module');
+
+const glue = read('assets/console/embodied-console.js');
+assert(glue.includes("from './console.js'"), 'labeler wiring must reuse the shared console module');
+assert(glue.includes('/api/embodied/datasets'), 'episode tree must come from the dataset registry');
+
 console.log('Console design audit passed');
