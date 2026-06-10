@@ -37,13 +37,13 @@
         "conductor conductor conductor"
         "bottombar bottombar bottombar";
     grid-template-columns: 236px minmax(0, 1fr) 320px;
-    grid-template-rows: minmax(0, 1fr) auto 42px;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 40vh) 42px;
 }
 
 .console-tree      { grid-area: tree; border-right: 1px solid var(--ds-line); overflow-y: auto; min-height: 0; }
 .console-viewport  { grid-area: viewport; overflow-y: auto; min-height: 0; }
 .console-inspector { grid-area: inspector; border-left: 1px solid var(--ds-line); overflow-y: auto; min-height: 0; }
-.console-conductor { grid-area: conductor; border-top: 1px solid var(--ds-line); }
+.console-conductor { grid-area: conductor; border-top: 1px solid var(--ds-line); overflow-y: auto; }
 .console-bottombar {
     grid-area: bottombar;
     border-top: 1px solid var(--ds-line);
@@ -62,6 +62,12 @@
     color: var(--ds-ink-faint);
     margin-bottom: 8px;
 }
+/* Task context bar — first thing in the viewport; loadEpisodeMeta() fills it.
+   Collapses to nothing while empty so the demo shows no dead chrome. */
+.console-task-bar { display: flex; align-items: baseline; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--ds-line); }
+.console-task-bar:not(:has(span:not(:empty))) { display: none; }
+#task-text { font-size: 13px; color: var(--ds-ink-soft); }
+#task-text-zh { font-size: 13px; color: var(--ds-ink-faint); }
 .console-micro { font-size: 10px; }   /* Latin-only micro labels; CJK floor exception */
 .console-mono-10 { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 10px; }
 
@@ -206,3 +212,15 @@
 /* .embodied-page body background: token --ds-canvas re-binds correctly in
    .console scope; no extra override needed — token handles it. */
 /* #thumb-strip background: already uses --ds-surface-sunk token — handled. */
+/* hardcoded light-theme values in embodied.css that the token re-bind can't reach */
+.console .embodied-video-frame { background: var(--ds-surface-sunk); }
+.console .embodied-video-state { background: rgba(20, 22, 25, 0.94); }
+.console #video-error { background: rgba(20, 22, 25, 0.96); }
+.console #scrub-bar { background: var(--ds-line-strong) !important; }
+.console .embodied-storage-badge[data-storage-mode="local"] { color: var(--ds-accent); }
+.console .embodied-storage-badge[data-storage-mode="pending"] { color: #d97706; }
+/* select dropdowns: embodied.css pins option backgrounds white with !important
+   at .embodied-page specificity; compound selector on the same element wins. */
+.embodied-page.console .skill-select option { background-color: var(--ds-surface-sunk) !important; color: var(--ds-ink) !important; }
+/* .console-status help button: remove right border, add left instead (rightmost item) */
+.console-status .console-mode { border-right: 0; border-left: 1px solid var(--ds-line); }

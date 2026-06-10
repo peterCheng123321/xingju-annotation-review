@@ -48,6 +48,11 @@
         </aside>
 
         <section class="console-viewport">
+            <!-- task context bar — populated by loadEpisodeMeta() in embodied.js -->
+            <div class="console-task-bar">
+                <span id="task-text"></span>
+                <span id="task-text-zh"></span>
+            </div>
             <section id="video-section" class="embodied-video-card">
                 <div id="video-frame" class="relative flex justify-center embodied-video-frame" data-player-state="loading">
                     <video id="video" preload="auto"
@@ -277,7 +282,7 @@
             </div>
         </aside>
 
-        <section class="console-conductor">
+        <div class="console-conductor">
             <section id="timeline-section" class="embodied-card embodied-timeline-card">
                 <div class="embodied-panel-heading">
                     <span>时间轴校对</span>
@@ -339,12 +344,12 @@
                     </div>
                 </div>
             </section>
-        </section>
+        </div>
 
         <footer class="console-bottombar">
             <nav class="console-modes" aria-label="模式">
                 <a class="console-mode" href="ops.html"><i class="fa fa-th-large" aria-hidden="true"></i> 工作台</a>
-                <a class="console-mode" aria-current="page" href="#"><i class="fa fa-pencil" aria-hidden="true"></i> 标注</a>
+                <span class="console-mode" aria-current="page"><i class="fa fa-pencil" aria-hidden="true"></i> 标注</span>
                 <a class="console-mode" href="index.html#annotation"><i class="fa fa-check-square-o" aria-hidden="true"></i> 质检</a>
                 <a class="console-mode" href="index.html#stats"><i class="fa fa-bar-chart" aria-hidden="true"></i> 统计</a>
                 <a class="console-mode" href="index.html#marketplace"><i class="fa fa-exchange" aria-hidden="true"></i> 市场</a>
@@ -352,7 +357,7 @@
             <div class="console-status">
                 <span id="dataset-label" class="console-mono-10">lerobot/droid_100 · ep 0 · ext_left</span>
                 <span>⌘K 命令</span>
-                <button id="help-btn" class="console-mode" title="键盘快捷键 (?)" aria-label="打开键盘快捷键" style="border-right:0"><kbd>?</kbd></button>
+                <button id="help-btn" class="console-mode" title="键盘快捷键 (?)" aria-label="打开键盘快捷键"><kbd>?</kbd></button>
             </div>
         </footer>
     </div>
