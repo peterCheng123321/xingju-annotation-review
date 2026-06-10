@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 from uuid import UUID
 
@@ -93,9 +94,16 @@ def _load_gold(dataset_root: Path, episode_index: int) -> list[dict] | None:
     return out
 
 
-def _has_annotations(dataset_root: Path, episode_index: int) -> bool:
-    """True iff any annotator (excluding _gold) has a segment for this episode."""
-    ann_dir = dataset_root / "meta" / "annotations"
+def _annotations_dir_has_episode(ann_dir: Path, episode_index: int | None) -> bool:
+    """True iff any annotator subdir (excluding _gold) holds a valid segment
+    for this episode_index.
+
+    episode_index=None means the directory itself is episode-scoped (the API
+    write store keyed by episode_id) — any valid segment line counts. The
+    directory name is authoritative there; re-filtering on the line's own
+    episode_index stamp would make the flag lie False for clients that saved
+    under the right episode_id with a stale stamp.
+    """
     if not ann_dir.is_dir():
         return False
     for sub in ann_dir.iterdir():
@@ -113,9 +121,28 @@ def _has_annotations(dataset_root: Path, episode_index: int) -> bool:
                     seg = SubtaskSegment.model_validate_json(line)
                 except ValidationError:
                     continue
-                if seg.episode_index == episode_index:
+                if episode_index is None or seg.episode_index == episode_index:
                     return True
     return False
+
+
+def _has_annotations(dataset_root: Path, dataset_id: str, episode_index: int) -> bool:
+    """True iff any annotator (excluding _gold) has a segment for this episode.
+
+    Two stores are scanned:
+    1. The fork-native DATASET-ROOT layout
+       (<dataset_root>/meta/annotations/<annotator>/subtask_segments.v1.jsonl,
+       all episodes in one file, filtered by episode_index) — annotations that
+       ship WITH the recorded dataset.
+    2. The API write store POST /segments fills:
+       <XINGJU_EMBODIED_DATA_ROOT>/<episode_id>/meta/annotations/... — the
+       labeler derives episode_id as f"{dataset_id}_ep{episode_index}"
+       (embodied.js EPISODE_ID), which makes the mapping deterministic.
+    """
+    if _annotations_dir_has_episode(dataset_root / "meta" / "annotations", episode_index):
+        return True
+    api_store = _data_root() / f"{dataset_id}_ep{episode_index}" / "meta" / "annotations"
+    return _annotations_dir_has_episode(api_store, None)  # dir is episode-scoped
 
 
 # --- Demo dataset ---------------------------------------------------------
@@ -139,12 +166,16 @@ def _demo_gold() -> list[dict]:
 
 def _demo_episode_summary() -> dict:
     meta = _demo_meta()
+    # The demo labeler saves under the HISTORICAL episode_id "demo_episode"
+    # (not "demo_ep0") — scan that store so the picker's annotated-marker is
+    # truthful for the demo too.
+    demo_store = _data_root() / "demo_episode" / "meta" / "annotations"
     return {
         "episode_index": meta.get("episode_index", 0),
         "task": meta.get("task", ""),
         "length": meta.get("total_frames", 0),
         "fps": meta.get("fps", 0),
-        "has_annotations": False,
+        "has_annotations": _annotations_dir_has_episode(demo_store, None),
     }
 
 
@@ -160,6 +191,11 @@ def _demo_bundle() -> dict:
 
 
 def _segments_path(episode_id: str, annotator_id: UUID) -> Path:
+    # NOTE: this is the API's own annotation store under
+    # XINGJU_EMBODIED_DATA_ROOT, keyed by the labeler's free-text episode_id
+    # (the frontend currently sends "demo_episode") — NOT the recorded
+    # dataset root that _has_annotations() scans. See _has_annotations for
+    # the divergence and why it is deliberate for now.
     return _data_root() / episode_id / "meta" / "annotations" / str(annotator_id) / "subtask_segments.v1.jsonl"
 
 
@@ -264,9 +300,28 @@ def get_dataset_episodes(dataset_id: str) -> list[dict]:
             "task": ep.task,
             "length": ep.length,
             "fps": ep.fps,
-            "has_annotations": _has_annotations(root, ep.episode_index),
+            "has_annotations": _has_annotations(root, dataset_id, ep.episode_index),
         })
     return out
+
+
+# Serialize first-request materialization per episode: sync handlers run in
+# Starlette's threadpool, so two simultaneous GETs for the same uncached
+# episode would both pass the .complete sentinel check and spawn overlapping
+# ffmpeg pipelines writing the same clip/sprite with -y — a torn bundle could
+# then be sealed behind the sentinel and served forever. The sentinel guards
+# against crashes; this lock guards against concurrency. Keyed by
+# (dataset_id, episode_index); entries are tiny and bounded by the episode
+# count, so no eviction is needed.
+_materialize_locks: dict[tuple[str, int], threading.Lock] = {}
+_materialize_locks_guard = threading.Lock()
+
+
+def _materialize_lock(dataset_id: str, episode_index: int) -> threading.Lock:
+    with _materialize_locks_guard:
+        return _materialize_locks.setdefault(
+            (dataset_id, episode_index), threading.Lock()
+        )
 
 
 @router.get("/datasets/{dataset_id}/episodes/{episode_index}")
@@ -278,7 +333,16 @@ def get_dataset_episode(dataset_id: str, episode_index: int) -> JSONResponse:
         return JSONResponse(_demo_bundle())
     root = dataset_root_for(dataset_id)  # raises HTTPException(404) on unknown id
     cache_root = _cache_root()
-    bundle = materialize(root, episode_index, cache_root=cache_root)
+    with _materialize_lock(dataset_id, episode_index):
+        try:
+            bundle = materialize(root, episode_index, cache_root=cache_root)
+        except IndexError:
+            # get_episode_meta raises IndexError for an unknown/negative
+            # episode_index; map it to 404 like the demo branch does instead
+            # of letting it escape as a 500.
+            raise HTTPException(
+                status_code=404, detail=f"episode {episode_index} not found"
+            )
     meta = json.loads(bundle.meta.read_text())
     return JSONResponse({
         "video_url": _cache_url(bundle.clip, cache_root),

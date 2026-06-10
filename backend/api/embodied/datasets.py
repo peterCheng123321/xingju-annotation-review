@@ -14,6 +14,7 @@ Unknown ids raise ``HTTPException(404)`` so route handlers can let it bubble.
 """
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,9 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from .lerobot_reader import list_episodes
+
+
+logger = logging.getLogger(__name__)
 
 
 # Built-in demo asset dir (assets/embodied), resolved relative to this file:
@@ -50,14 +54,22 @@ def list_datasets() -> list[DatasetInfo]:
     ]
     root = _recorded_root()
     if root is not None:
-        infos.append(
-            DatasetInfo(
-                id="recorded",
-                label="Recorded dataset",
-                kind="lerobot",
-                episode_count=len(list_episodes(root)),
+        try:
+            infos.append(
+                DatasetInfo(
+                    id="recorded",
+                    label="Recorded dataset",
+                    kind="lerobot",
+                    episode_count=len(list_episodes(root)),
+                )
             )
-        )
+        except FileNotFoundError as exc:
+            # A stale/nonexistent XINGJU_EMBODIED_DATASET_ROOT must not 500
+            # the registry and hide the always-available demo dataset: skip
+            # the recorded entry with a warning instead. dataset_root_for
+            # still resolves "recorded", so direct episode fetches surface
+            # their own errors.
+            logger.warning("skipping recorded dataset (root unreadable): %s", exc)
     return infos
 
 

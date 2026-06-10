@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -164,12 +165,22 @@ def extract_gripper(pq: Path, episode: int, dst: Path) -> None:
 
 def generate_sprite(src_mp4: Path, dst_png: Path) -> None:
     """Use ffmpeg to extract a frame per 0.5s, tile into one horizontal sprite-sheet."""
+    # Tile count from the ACTUAL clip duration, not TRIM_SECONDS — an episode
+    # shorter than the trim cap yields fewer frames than a fixed
+    # TRIM_SECONDS*SPRITE_FPS grid expects, mis-tiling the sheet (same bug
+    # episode_materializer._generate_sprite fixed with ceil(duration * fps)).
+    res = subprocess.run([
+        "ffprobe", "-v", "0", "-show_entries", "format=duration",
+        "-of", "csv=p=0", str(src_mp4),
+    ], check=True, capture_output=True, text=True)
+    duration = float(res.stdout.strip())
+    n_tiles = max(1, math.ceil(duration * SPRITE_FPS))
     subprocess.run([
         "ffmpeg", "-y", "-i", str(src_mp4),
-        "-vf", f"fps={SPRITE_FPS},scale={SPRITE_W}:{SPRITE_H},tile={TRIM_SECONDS*SPRITE_FPS}x1",
+        "-vf", f"fps={SPRITE_FPS},scale={SPRITE_W}:{SPRITE_H},tile={n_tiles}x1",
         "-frames:v", "1", str(dst_png),
     ], check=True, capture_output=True)
-    print(f"[sprite] {dst_png}")
+    print(f"[sprite] {n_tiles} tiles -> {dst_png}")
 
 
 def write_notice(dst: Path) -> None:

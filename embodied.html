@@ -3,6 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Backend API origin for embodied.js — change when the API is not on
+         the dev default (scripts/dev.sh serves it on :8001). -->
+    <meta name="api-base" content="http://127.0.0.1:8001">
     <title>嵌入式 AI 标注 · 星聚</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
@@ -28,7 +31,7 @@
             },
         };
     </script>
-    <link rel="stylesheet" href="assets/embodied/embodied.css?v=23">
+    <link rel="stylesheet" href="assets/embodied/embodied.css?v=27">
 </head>
 <body class="embodied-page font-sans antialiased min-h-screen">
     <header class="app-header embodied-app-header">
@@ -64,6 +67,10 @@
                 </div>
             </div>
             <div class="embodied-header-actions">
+                <select id="episode-picker"
+                        class="embodied-episode-picker hidden"
+                        title="选择数据集与回合"
+                        aria-label="选择数据集与回合"></select>
                 <span id="dataset-label" class="embodied-dataset-chip">lerobot/droid_100 · ep 0 · ext_left</span>
                 <button id="help-btn"
                         class="embodied-icon-button"
@@ -205,8 +212,9 @@
             <!-- Scrub bar with hover-preview thumbnail -->
             <div class="mt-4 relative">
                 <div id="scrub-bar" class="h-2 bg-zinc-800 rounded-full relative cursor-pointer group">
-                    <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full shadow-[0_0_8px_rgba(255,90,54,0.4)]" style="width:0%"></div>
-                    <div id="scrub-head" class="absolute top-1/2 w-4 h-4 bg-light rounded-full ring-2 ring-accent shadow-lg group-hover:scale-110 transition-transform" style="left:0%; transform: translate(-50%, -50%)"></div>
+                    <!-- baseline width:100% + scaleX(pct) avoids per-frame layout on timeupdate (was thrashing at 60Hz) -->
+                    <div id="scrub-fill" class="absolute inset-y-0 left-0 bg-accent rounded-full shadow-[0_0_8px_rgba(255,90,54,0.4)]"></div>
+                    <div id="scrub-head" class="absolute top-1/2 w-4 h-4 bg-light rounded-full ring-2 ring-accent shadow-lg"></div>
                 </div>
                 <!-- Floating frame preview that follows the cursor over the scrub bar -->
                 <div id="scrub-preview"
@@ -230,7 +238,7 @@
                     <select id="label-schema-select" aria-label="选择标签集"></select>
                 </label>
             </div>
-            <div id="palette" class="flex items-center gap-2 flex-wrap" role="radiogroup" aria-label="技能标签">
+            <div id="palette" class="flex items-center gap-2 flex-wrap" role="group" aria-label="技能标签">
                 <!-- pills inserted by JS -->
             </div>
         </section>
@@ -241,13 +249,13 @@
             </div>
             <div class="timeline-review-shell">
                 <div class="timeline-legend" aria-label="时间轴图例">
-                    <span><i class="fa fa-star"></i> 参考片段</span>
-                    <span><i class="fa fa-pencil"></i> 你的标注</span>
-                    <span><i class="fa fa-film"></i> 缩略图</span>
-                    <span><i class="fa fa-line-chart"></i> 夹爪信号</span>
+                    <button type="button" data-timeline-focus="reference" aria-pressed="false"><i class="fa fa-star"></i> 参考片段</button>
+                    <button type="button" data-timeline-focus="user" aria-pressed="false"><i class="fa fa-pencil"></i> 你的标注</button>
+                    <button type="button" data-timeline-focus="thumbs" aria-pressed="false"><i class="fa fa-film"></i> 缩略图</button>
+                    <button type="button" data-timeline-focus="gripper" aria-pressed="false"><i class="fa fa-line-chart"></i> 夹爪信号</button>
                 </div>
                 <div class="timeline-track-stack">
-                    <div class="timeline-track-row">
+                    <div class="timeline-track-row" data-timeline-track="reference">
                         <div class="timeline-track-label">
                             <span>参考标注</span>
                             <small>训练样例，不可编辑</small>
@@ -257,7 +265,7 @@
                                  role="img" aria-label="本集参考动作片段"></svg>
                         </div>
                     </div>
-                    <div class="timeline-track-row">
+                    <div class="timeline-track-row" data-timeline-track="user">
                         <div class="timeline-track-label">
                             <span>你的标注</span>
                             <small>S 标记，可拖拽边界</small>
@@ -265,10 +273,10 @@
                         <div class="timeline-track-body timeline-user-track">
                             <svg id="timeline-lanes" class="w-full block" height="64" style="overflow:visible"
                                  role="region" aria-label="你的动作片段时间轴。使用 Q 和 E 跳转片段，使用方括号微调边界。"></svg>
-                            <div id="timeline-playhead" class="absolute top-0 bottom-0 w-px bg-light pointer-events-none" style="left:0%"></div>
+                            <div id="timeline-playhead" class="absolute top-0 bottom-0 w-px bg-light pointer-events-none"></div>
                         </div>
                     </div>
-                    <div class="timeline-track-row">
+                    <div class="timeline-track-row" data-timeline-track="thumbs">
                         <div class="timeline-track-label">
                             <span>视频缩略图</span>
                             <small>快速定位动作变化</small>
@@ -280,7 +288,7 @@
                                         background-size: 100% 100%;"></div>
                         </div>
                     </div>
-                    <div class="timeline-track-row">
+                    <div class="timeline-track-row" data-timeline-track="gripper">
                         <div class="timeline-track-label">
                             <span>夹爪信号</span>
                             <small>辅助判断抓取/放置</small>
@@ -304,6 +312,23 @@
                 <span id="dirty-badge" class="hidden ml-auto inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 ring-1 ring-amber-500/40 text-amber-300 text-xs font-mono">
                     <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
                     未保存的更改 Unsaved
+                </span>
+            </div>
+            <div class="embodied-workflow-panel" aria-label="标注工作流状态">
+                <div class="embodied-workflow-metric">
+                    <span class="embodied-workflow-label">当前技能</span>
+                    <strong id="workflow-active-skill">接近 reach</strong>
+                </div>
+                <div class="embodied-workflow-metric">
+                    <span class="embodied-workflow-label">片段状态</span>
+                    <strong id="workflow-segment-state">等待起点</strong>
+                </div>
+                <div class="embodied-workflow-metric">
+                    <span class="embodied-workflow-label">保存状态</span>
+                    <strong id="workflow-save-state">已同步</strong>
+                </div>
+                <span id="storage-mode-badge" class="embodied-storage-badge" data-storage-mode="checking">
+                    检查后端同步
                 </span>
             </div>
             <div id="segment-list" class="space-y-1">
@@ -386,6 +411,6 @@
             </div>
         </div>
     </div>
-    <script src="assets/embodied/embodied.js?v=19" type="module"></script>
+    <script src="assets/embodied/embodied.js?v=23" type="module"></script>
 </body>
 </html>

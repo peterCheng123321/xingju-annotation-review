@@ -9,6 +9,31 @@
 // Using `let` (not `const`) so per-episode fps can be applied at runtime.
 let VIDEO_FPS = 15;
 
+// ----------------------------------------------------------------------------
+// Episode source — ?dataset=<id>&episode=<n> selects what to label.
+// The built-in demo keeps its zero-config static path (relative asset URLs,
+// works with no backend); any other dataset id is resolved through the backend
+// bundle route GET /api/embodied/datasets/{id}/episodes/{ix}.
+// ----------------------------------------------------------------------------
+const _queryParams = new URLSearchParams(window.location.search);
+// Sanitize to the backend's dataset-id charset; anything else falls back to demo.
+const DATASET_ID = (_queryParams.get('dataset') || 'demo').replace(/[^A-Za-z0-9_-]/g, '') || 'demo';
+const IS_DEMO_SOURCE = DATASET_ID === 'demo';
+// Demo has exactly one episode — clamp the index so a hand-edited
+// ?dataset=demo&episode=5 can't stamp nonexistent indices into saved segments.
+const EPISODE_INDEX = IS_DEMO_SOURCE ? 0
+    : Math.max(0, parseInt(_queryParams.get('episode') || '0', 10) || 0);
+
+// Backend base URL: <meta name="api-base"> wins (deploy-time override);
+// the default matches scripts/dev.sh (page :8000, API :8001).
+const API_BASE = document.querySelector('meta[name="api-base"]')?.content?.trim()
+    || 'http://127.0.0.1:8001';
+
+// Persistence key for save/load. The demo keeps its historical id so segments
+// already saved (localStorage + backend JSONL) stay attached; other datasets
+// derive an id matching the backend's ^[A-Za-z0-9_-]+$ episode_id pattern.
+const EPISODE_ID = IS_DEMO_SOURCE ? 'demo_episode' : `${DATASET_ID}_ep${EPISODE_INDEX}`;
+
 const video = document.getElementById('video');
 const videoFrame = document.getElementById('video-frame');
 const videoLoading = document.getElementById('video-loading');
@@ -28,7 +53,9 @@ const timeCurrent = document.getElementById('time-current');
 const timeTotal = document.getElementById('time-total');
 const frameCurrent = document.getElementById('frame-current');
 const frameTotal = document.getElementById('frame-total');
-const videoSourcePath = video.dataset.videoSrc || video.querySelector('source')?.getAttribute('src') || 'assets/embodied/demo_episode.mp4';
+// `let` — swapped to the bundle clip URL when a non-demo episode source loads;
+// retryVideoLoad() re-reads it, so retry keeps working after the swap.
+let videoSourcePath = video.dataset.videoSrc || video.querySelector('source')?.getAttribute('src') || 'assets/embodied/demo_episode.mp4';
 
 function fmtTime(seconds) {
     const m = Math.floor(seconds / 60);
@@ -48,6 +75,19 @@ function syncPlayButton(forcePlaying = null) {
 
 function videoSourceLabel() {
     return videoSourcePath.split('/').filter(Boolean).pop() || videoSourcePath;
+}
+
+// Single source of truth for "is the user typing into a form control".
+// Used by every keydown handler so hotkeys never steal keys from an input,
+// textarea, <select>, contenteditable region, or active IME composition.
+function isEditableTarget(e) {
+    const t = e.target;
+    if (!t) return false;
+    const tag = t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (t.isContentEditable) return true;
+    if (e.isComposing) return true;
+    return false;
 }
 
 function videoControlElements() {
@@ -111,10 +151,103 @@ function retryVideoLoad() {
     setVideoPlayerState('loading');
     jklStopReverse();
     video.pause();
+    if (!IS_DEMO_SOURCE && episodeSourceFailed) {
+        // The bundle never loaded, so videoSourcePath still points at the demo
+        // clip — retry the BUNDLE fetch, not the <source>. Reloading the demo
+        // asset here would put the wrong video under a non-demo URL.
+        episodeSourceReady = fetchEpisodeBundle().then((bundle) => {
+            if (bundle) {
+                loadEpisodeMeta();
+                loadGold();
+                loadGripper();
+            }
+            return bundle;
+        });
+        return;
+    }
     video.removeAttribute('src');
     const source = video.querySelector('source');
     if (source) source.src = videoSourcePath;
     video.load();
+}
+
+// ----------------------------------------------------------------------------
+// Non-demo episode bundles. The backend returns absolute-path URLs
+// (/embodied-cache/... or /embodied-assets/...) — prefix API_BASE so they
+// resolve against the API origin, not the static page server.
+// ----------------------------------------------------------------------------
+function apiUrl(u) {
+    return u && u.startsWith('/') ? API_BASE + u : u;
+}
+
+function applyEpisodeBundle(bundle) {
+    // Video: swap the <source> the same way retryVideoLoad() does.
+    videoSourcePath = apiUrl(bundle.video_url);
+    setVideoPlayerState('loading');
+    video.pause();
+    video.removeAttribute('src');
+    const source = video.querySelector('source');
+    if (source) {
+        source.src = videoSourcePath;
+        // <source>-child failures fire 'error' at the SOURCE element, never at
+        // the media element — without this the player spins forever when the
+        // cached clip has been evicted or the API restarted.
+        source.onerror = () => setVideoPlayerState('error',
+            `视频文件加载失败（${videoSourceLabel()}）— 缓存可能已失效，请重试。`);
+    }
+    video.load();
+    // Sprite strip: thumb filmstrip + scrub hover preview share the image.
+    // Tile count is measured from the image itself (see measureSpriteTiles).
+    const spriteUrl = apiUrl(bundle.sprite_url);
+    const thumb = document.getElementById('thumb-strip');
+    if (thumb) thumb.style.backgroundImage = `url('${spriteUrl}')`;
+    const preview = document.getElementById('scrub-preview');
+    if (preview) preview.style.backgroundImage = `url('${spriteUrl}')`;
+    measureSpriteTiles(spriteUrl);
+}
+
+// Sticky failure flag: a failed bundle fetch must keep the error overlay up.
+// Without it, the cancelled <source>'s late media events (loadstart/canplay)
+// race the fetch rejection and flip the player back to 'loading'. Cleared by
+// fetchEpisodeBundle() on a successful retry.
+let episodeSourceFailed = false;
+
+// Fetch + apply the bundle for the current (non-demo) episode source.
+// Called once at startup and again from retryVideoLoad() after a failure.
+async function fetchEpisodeBundle() {
+    try {
+        const r = await fetch(`${API_BASE}/api/embodied/datasets/${encodeURIComponent(DATASET_ID)}/episodes/${EPISODE_INDEX}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const bundle = await r.json();
+        episodeSourceFailed = false;
+        applyEpisodeBundle(bundle);
+        return bundle;
+    } catch (e) {
+        console.error(`embodied.js: episode bundle ${DATASET_ID}/${EPISODE_INDEX} failed:`, e);
+        episodeSourceFailed = true;
+        setVideoPlayerState('error',
+            `无法加载 ${DATASET_ID} · ep ${EPISODE_INDEX}（${e.message}）— 请确认后端已启动，或返回演示数据集。`);
+        return null;
+    }
+}
+
+// Resolved at startup (reassigned on retry). Demo → null (keeps the static
+// asset path). Non-demo failure → null after surfacing the video error
+// overlay; the asset loaders below treat null as "nothing to show".
+let episodeSourceReady;
+if (IS_DEMO_SOURCE) {
+    episodeSourceReady = Promise.resolve(null);
+} else {
+    // Cancel the demo <source> the HTML kicked off before this module ran.
+    // Without this, a failed bundle fetch leaves the demo clip loading — the
+    // player flips to 'ready' under a non-demo URL and the user labels the
+    // wrong video.
+    video.pause();
+    video.removeAttribute('src');
+    video.querySelector('source')?.removeAttribute('src');
+    video.load();
+    setVideoPlayerState('loading');
+    episodeSourceReady = fetchEpisodeBundle();
 }
 
 async function safePlayVideo() {
@@ -131,6 +264,19 @@ async function safePlayVideo() {
     }
 }
 
+// Cached bar widths (px) for transform-based playhead updates.
+// translateX(%) is relative to the element's OWN box, so we compute pixel
+// offsets from the parent rect once per resize and reuse them per frame.
+let scrubBarWidthPx = 0;
+if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+            if (entry.target === scrubBar) scrubBarWidthPx = entry.contentRect.width;
+        }
+    });
+    ro.observe(scrubBar);
+}
+
 function updateTimeUI() {
     const cur = video.currentTime || 0;
     const dur = video.duration || 0;
@@ -138,9 +284,11 @@ function updateTimeUI() {
     timeTotal.textContent = isFinite(dur) ? fmtTime(dur) : '--:--.---';
     frameCurrent.textContent = frameOf(cur);
     frameTotal.textContent = isFinite(dur) ? frameOf(dur) : '?';
-    const pct = dur > 0 ? (cur / dur) * 100 : 0;
-    scrubFill.style.width = pct + '%';
-    scrubHead.style.left = pct + '%';
+    const pct = dur > 0 ? (cur / dur) : 0;
+    // transform writes only — no layout per timeupdate (60Hz was thrashing)
+    scrubFill.style.transform = `scaleX(${pct})`;
+    if (!scrubBarWidthPx) scrubBarWidthPx = scrubBar.getBoundingClientRect().width;
+    scrubHead.style.transform = `translateX(${pct * scrubBarWidthPx}px)`;
 }
 
 function stepFrame(delta) {
@@ -165,12 +313,18 @@ function togglePlay() {
     }
 }
 
-video.addEventListener('loadstart', () => setVideoPlayerState('loading'));
+// episodeSourceFailed guard: once the bundle fetch has failed, stray media
+// events from the cancelled <source> must not lift the error overlay.
+video.addEventListener('loadstart', () => {
+    if (!episodeSourceFailed) setVideoPlayerState('loading');
+});
 video.addEventListener('loadedmetadata', () => {
     updateTimeUI();
-    setVideoPlayerState('ready');
+    if (!episodeSourceFailed) setVideoPlayerState('ready');
 });
-video.addEventListener('canplay', () => setVideoPlayerState('ready'));
+video.addEventListener('canplay', () => {
+    if (!episodeSourceFailed) setVideoPlayerState('ready');
+});
 video.addEventListener('timeupdate', updateTimeUI);
 video.addEventListener('play', () => syncPlayButton(true));
 video.addEventListener('pause', () => {
@@ -300,6 +454,16 @@ function setLoop(on) {
 
 btnLoop.addEventListener('click', () => setLoop(!loopEnabled));
 
+function enterSegmentQALoop(seg) {
+    // Normalize shuttle state before setLoop starts forward playback. Without
+    // this, committing from J-reverse can leave reverse rAF and native play
+    // fighting over currentTime.
+    if (typeof jklK === 'function') jklK();
+    state.selectedId = seg.id;
+    if (isFinite(video.duration)) video.currentTime = timeOfFrame(seg.start_frame);
+    if (typeof setLoop === 'function') setLoop(true);
+}
+
 // On every frame tick, if looping and we've crossed the selected segment's
 // end, snap back to its start. The check is cheap (one if + one math op).
 video.addEventListener('timeupdate', () => {
@@ -338,7 +502,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', () => { scrubDragging = false; });
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (isEditableTarget(e)) return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); }
     else if (e.key === ',') { e.preventDefault(); stepFrame(e.shiftKey ? -10 : -1); }
     else if (e.key === '.') { e.preventDefault(); stepFrame(e.shiftKey ? 10 : 1); }
@@ -381,6 +545,10 @@ const state = {
 const palette = document.getElementById('palette');
 const labelSchemaSelect = document.getElementById('label-schema-select');
 const labelSchemaDescription = document.getElementById('label-schema-description');
+const workflowActiveSkill = document.getElementById('workflow-active-skill');
+const workflowSegmentState = document.getElementById('workflow-segment-state');
+const workflowSaveState = document.getElementById('workflow-save-state');
+const storageModeBadge = document.getElementById('storage-mode-badge');
 
 function getSkillById(skillId) {
     return SKILLS.find(s => s.id === skillId) || {
@@ -411,10 +579,24 @@ function normalizeLabelSchemas(payload) {
     };
 }
 
+// Escapers for values interpolated into innerHTML / style attributes.
+// Schema ids, names and colors come from fetched JSON (label_schemas.json
+// today, the backend tomorrow) — treat them as data, not markup.
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[c]);
+}
+
+function safeCssColor(value) {
+    const v = String(value || '').trim();
+    return /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(rgb|rgba|hsl|hsla)\([0-9.,%\s/]*\))$/.test(v) ? v : 'inherit';
+}
+
 function renderLabelSchemaSelect() {
     if (!labelSchemaSelect) return;
     labelSchemaSelect.innerHTML = labelSchemas
-        .map(schema => `<option value="${schema.id}">${schema.name}</option>`)
+        .map(schema => `<option value="${escapeHtml(schema.id)}">${escapeHtml(schema.name)}</option>`)
         .join('');
     labelSchemaSelect.value = activeLabelSchema.id;
     if (labelSchemaDescription) {
@@ -424,9 +606,9 @@ function renderLabelSchemaSelect() {
 
 function buildSkillOptionsHtml(currentSkillId = '') {
     const hasCurrent = SKILLS.some(skill => skill.id === currentSkillId);
-    const options = SKILLS.map(skill => `<option value="${skill.id}">${skill.label}</option>`);
+    const options = SKILLS.map(skill => `<option value="${escapeHtml(skill.id)}">${escapeHtml(skill.label)}</option>`);
     if (currentSkillId && !hasCurrent) {
-        options.push(`<option value="${currentSkillId}">${currentSkillId}（旧标签）</option>`);
+        options.push(`<option value="${escapeHtml(currentSkillId)}">${escapeHtml(currentSkillId)}（旧标签）</option>`);
     }
     return options.join('');
 }
@@ -438,6 +620,20 @@ function syncSkillSelectOptions(selectEl, selectedSkillId) {
         selectEl.dataset.schemaId = activeLabelSchema.id;
     }
     selectEl.value = selectedSkillId;
+}
+
+function updateWorkflowPanel() {
+    if (workflowActiveSkill) {
+        workflowActiveSkill.textContent = getSkillById(state.activeSkillId).label;
+    }
+    if (workflowSegmentState) {
+        workflowSegmentState.textContent = state.pendingStart === null || state.pendingStart === undefined
+            ? `${state.segments?.length || 0} 个片段`
+            : `起点 frame ${state.pendingStart}`;
+    }
+    if (workflowSaveState) {
+        workflowSaveState.textContent = state.dirty ? '待保存' : '已同步';
+    }
 }
 
 function refreshSchemaDependentViews() {
@@ -507,12 +703,14 @@ function renderPalette() {
         const pill = document.createElement('button');
         pill.className = 'skill-pill flex items-center gap-2 rounded-full px-3.5 py-2 text-sm bg-zinc-800 hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 transition';
         pill.dataset.skillId = skill.id;
-        pill.setAttribute('role', 'radio');
-        pill.setAttribute('aria-checked', String(skill.id === state.activeSkillId));
+        // Container is role="group" (not radiogroup) — see embodied.html. Pills
+        // are plain buttons; aria-pressed reflects active state without making
+        // an implicit promise of arrow-key roving focus that isn't implemented.
+        pill.setAttribute('aria-pressed', String(skill.id === state.activeSkillId));
         if (skill.id === state.activeSkillId) pill.classList.add('active');
         pill.innerHTML = `
             <span class="font-mono text-xs text-zinc-500">${idx + 1}</span>
-            <span class="inline-block w-3 h-3 rounded-full" style="background:${skill.color}"></span>
+            <span class="inline-block w-3 h-3 rounded-full" style="background:${safeCssColor(skill.color)}"></span>
             <span>${skill.label}</span>
         `;
         pill.addEventListener('click', () => setActiveSkill(skill.id));
@@ -532,10 +730,11 @@ function setActiveSkill(skillId) {
         const dot = ms.querySelector('i.fa-circle');
         if (dot) dot.style.color = skill.color;
     }
+    updateWorkflowPanel();
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    if (isEditableTarget(e)) return;
     // Use e.code so Shift+1 doesn't get reported as "!" on US keyboards.
     // e.code for "1" is always "Digit1" regardless of shift state.
     const m = /^Digit([1-9])$/.exec(e.code);
@@ -589,6 +788,39 @@ const gripperError = document.getElementById('gripper-error');
 
 state.segments = [];   // populated in T10
 state.selectedId = null;
+
+function bindTimelineLegendControls() {
+    const legendButtons = document.querySelectorAll('[data-timeline-focus]');
+    const trackRows = document.querySelectorAll('[data-timeline-track]');
+    legendButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+            const target = button.dataset.timelineFocus;
+            const row = document.querySelector(`[data-timeline-track="${target}"]`);
+            if (!row) return;
+            legendButtons.forEach(btn => btn.setAttribute('aria-pressed', String(btn === button)));
+            trackRows.forEach(track => track.classList.toggle('timeline-track-focused', track === row));
+            row.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+            if (target === 'user') focusUserAnnotationWorkflow();
+        });
+    });
+}
+
+bindTimelineLegendControls();
+
+function focusUserAnnotationWorkflow() {
+    const marker = state.pendingStart === null
+        ? document.getElementById('btn-mark-start')
+        : document.getElementById('btn-mark-end');
+    if (!marker) return;
+    const actionLabel = state.pendingStart === null ? '标记起点' : '标记终点';
+    marker.focus({ preventScroll: true });
+    marker.classList.remove('timeline-focus-pulse');
+    // Restart the pulse when the user clicks the legend repeatedly.
+    void marker.offsetWidth;
+    marker.classList.add('timeline-focus-pulse');
+    setTimeout(() => marker.classList.remove('timeline-focus-pulse'), 760);
+    showToast(`你的标注轨道已聚焦，点击${actionLabel}或按 S 继续`, 'info');
+}
 
 function totalFrames() { return frameOf(video.duration || 0); }
 function frameToPct(f) {
@@ -752,9 +984,18 @@ lanesSvg.addEventListener('click', (e) => {
 // they're labeling. Falls back silently if the metadata file is missing.
 async function loadEpisodeMeta() {
     try {
-        const r = await fetch('assets/embodied/episode_meta.json');
-        if (!r.ok) return;
-        const meta = await r.json();
+        let meta;
+        if (IS_DEMO_SOURCE) {
+            const r = await fetch('assets/embodied/episode_meta.json');
+            if (!r.ok) return null;
+            meta = await r.json();
+        } else {
+            const bundle = await episodeSourceReady;
+            if (!bundle?.meta) return null;
+            // Bundle meta carries episode_index/fps/total_frames/camera/task;
+            // dataset id comes from the URL, not the materializer.
+            meta = { dataset: DATASET_ID, ...bundle.meta };
+        }
         // Apply per-episode fps if provided. Default 15 set in module-level
         // declaration; all frameOf/timeOfFrame conversions pick this up
         // automatically since they read VIDEO_FPS at call time.
@@ -796,9 +1037,18 @@ async function loadGold() {
     const goldSvg = document.getElementById('gold-lane');
     if (!goldSvg) return;
     try {
-        const r = await fetch('assets/embodied/gold_segments.json');
-        if (!r.ok) return;
-        const golds = await r.json();
+        let golds;
+        if (IS_DEMO_SOURCE) {
+            const r = await fetch('assets/embodied/gold_segments.json');
+            if (!r.ok) return;
+            golds = await r.json();
+        } else {
+            // Recorded gold rows are SubtaskSegment dumps — same
+            // start_frame/end_frame/skill_id fields the lane renderer reads.
+            const bundle = await episodeSourceReady;
+            golds = bundle?.gold;
+            if (!Array.isArray(golds)) return;   // null → dataset has no gold
+        }
         GOLD_SEGMENTS = golds;
         renderGoldLane(golds);
         // Re-render the segment list so IoU badges appear if segments are
@@ -816,6 +1066,9 @@ async function loadGold() {
 // otherwise. The whole point of the spec.
 // ----------------------------------------------------------------------------
 function temporalIou(a, b) {
+    // Defensive: zero/negative-length inputs → no overlap. Without this,
+    // two same-point degenerate segments give 0/0 = NaN downstream → "NaN%".
+    if (a.start_frame >= a.end_frame || b.start_frame >= b.end_frame) return 0;
     const inter = Math.max(0, Math.min(a.end_frame, b.end_frame) - Math.max(a.start_frame, b.start_frame));
     if (inter === 0) return 0;
     const union = (a.end_frame - a.start_frame) + (b.end_frame - b.start_frame) - inter;
@@ -925,7 +1178,15 @@ function renderGoldLane(golds) {
 
 async function loadGripper() {
     try {
-        const r = await fetch('assets/embodied/demo_episode.gripper.json');
+        let url = 'assets/embodied/demo_episode.gripper.json';
+        if (!IS_DEMO_SOURCE) {
+            const bundle = await episodeSourceReady;
+            if (!bundle?.proprio_url) throw new Error('bundle unavailable');
+            // proprio.json (single channel) is the same flat float array shape
+            // as the demo gripper trace.
+            url = apiUrl(bundle.proprio_url);
+        }
+        const r = await fetch(url);
         if (!r.ok) throw new Error('fetch failed');
         const arr = await r.json();
         renderGripper(arr);
@@ -936,8 +1197,13 @@ async function loadGripper() {
 
 function renderGripper(arr) {
     if (!arr.length) { gripperError.classList.remove('hidden'); return; }
-    const min = Math.min(...arr);
-    const max = Math.max(...arr);
+    // Reduce loop, not a spread into Math.min/max — a long recorded episode
+    // (>~65k frames) as call arguments overflows the engine's argument limit.
+    let min = Infinity, max = -Infinity;
+    for (const v of arr) {
+        if (v < min) min = v;
+        if (v > max) max = v;
+    }
     const range = (max - min) || 1;
     gripperSvg.innerHTML = '';
     const W = 1000, H = 32;
@@ -957,9 +1223,24 @@ function renderGripper(arr) {
     gripperSvg.appendChild(path);
 }
 
+// Cached parent width for the timeline playhead (see scrubBarWidthPx note above).
+let timelineTrackWidthPx = 0;
+if (typeof ResizeObserver !== 'undefined' && playheadEl?.parentElement) {
+    const ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+            timelineTrackWidthPx = entry.contentRect.width;
+        }
+    });
+    ro.observe(playheadEl.parentElement);
+}
+
 function updatePlayhead() {
-    const pct = frameToPct(frameOf(video.currentTime || 0));
-    playheadEl.style.left = pct + '%';
+    const pct = frameToPct(frameOf(video.currentTime || 0)) / 100;
+    // transform writes only — no layout per timeupdate (60Hz was thrashing)
+    if (!timelineTrackWidthPx && playheadEl?.parentElement) {
+        timelineTrackWidthPx = playheadEl.parentElement.getBoundingClientRect().width;
+    }
+    playheadEl.style.transform = `translateX(${pct * timelineTrackWidthPx}px)`;
     renderPendingGhost();
 }
 
@@ -996,24 +1277,52 @@ function renderPendingGhost() {
 }
 video.addEventListener('timeupdate', updatePlayhead);
 
-// Sprite dimensions — match scripts/prep_embodied_demo.py SPRITE_FPS + SPRITE_TILES.
+// Sprite dimensions. SPRITE_TILES is only the pre-measurement default —
+// the authoritative tile count comes from the sprite image's own width
+// (measureSpriteTiles), so JS can never disagree with the asset, whether
+// it's the 30-tile demo strip or a materialized ceil(duration*2) bundle strip.
 const SPRITE_TILES = 30;
 const SPRITE_FPS = 2;
 const SPRITE_TILE_W = 128;  // px per tile in sprite.png
+let spriteTilesTotal = SPRITE_TILES;
 let spriteTilesUsed = SPRITE_TILES;
+
+// Crop the thumbnail filmstrip to only the tiles that have content.
+// Math.floor — better to slightly clip the last tile (no black showing) than
+// to round up and let the trailing black peek through. Called from both
+// loadedmetadata (duration known) and measureSpriteTiles (total known) since
+// either can resolve first.
+function applySpriteCrop() {
+    if (!isFinite(video.duration) || video.duration <= 0) return;
+    spriteTilesUsed = Math.max(1, Math.min(spriteTilesTotal, Math.floor(video.duration * SPRITE_FPS)));
+    const sprite = document.getElementById('thumb-strip');
+    if (sprite) {
+        sprite.style.backgroundSize = spriteTilesUsed < spriteTilesTotal
+            ? `${(spriteTilesTotal / spriteTilesUsed) * 100}% 100%`
+            : '100% 100%';
+    }
+}
+
+function measureSpriteTiles(url) {
+    const img = new Image();
+    img.onload = () => {
+        if (img.naturalWidth > 0) {
+            spriteTilesTotal = Math.max(1, Math.round(img.naturalWidth / SPRITE_TILE_W));
+            applySpriteCrop();
+        }
+    };
+    img.src = url;
+}
+if (IS_DEMO_SOURCE) {
+    measureSpriteTiles('assets/embodied/sprite.png');
+}
+// (non-demo: applyEpisodeBundle measures the bundle's sprite URL)
 
 video.addEventListener('loadedmetadata', () => {
     renderLanes();
     updatePlayhead();
     loadGold();   // now that totalFrames is known, render the gold lane
-    // Crop the thumbnail sprite to only show tiles that have content.
-    // Math.floor — better to slightly clip the last tile (no black showing) than
-    // to round up and let the trailing black peek through.
-    spriteTilesUsed = Math.max(1, Math.floor(video.duration * SPRITE_FPS));
-    if (spriteTilesUsed < SPRITE_TILES) {
-        const sprite = document.getElementById('thumb-strip');
-        if (sprite) sprite.style.backgroundSize = `${(SPRITE_TILES / spriteTilesUsed) * 100}% 100%`;
-    }
+    applySpriteCrop();
 });
 
 // Scrub-bar hover preview: floating frame thumbnail follows the cursor.
@@ -1024,11 +1333,13 @@ scrubBar.addEventListener('mousemove', (e) => {
     if (!isFinite(video.duration)) return;
     const rect = scrubBar.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const tileIdx = Math.min(spriteTilesUsed - 1, Math.floor(pct * spriteTilesUsed));
+    // Clamp tileIdx both directions — fast mouse can produce clientX outside rect.
+    const tileIdx = Math.max(0, Math.min(spriteTilesUsed - 1, Math.floor(pct * spriteTilesUsed)));
     // Pull the right tile out of the sprite into the 128px window.
     scrubPreview.style.backgroundPosition = `-${tileIdx * SPRITE_TILE_W}px 0`;
     scrubPreview.style.backgroundSize = 'auto 100%';
-    scrubPreview.style.left = (e.clientX - rect.left) + 'px';
+    // Position via clamped pct, not raw clientX — overshoot would float the preview off the bar.
+    scrubPreview.style.left = (pct * rect.width) + 'px';
     scrubPreviewTime.textContent = (pct * video.duration).toFixed(2) + 's';
     scrubPreview.classList.remove('hidden');
 });
@@ -1048,6 +1359,12 @@ const segmentStatus = document.getElementById('segment-status');
 state.pendingStart = null;   // null or frame number while a segment is open
 state.nextId = 1;
 state.dirty = false;         // true when local segments differ from last save
+state.storageMode = 'checking';
+// Monotonic counter bumped by every mutation (via setDirty(true)). saveAll
+// snapshots this before the fetch; if the value moves while the POST is in
+// flight, a fresh mutation happened and we must NOT clear the dirty flag on
+// response success — otherwise the new mutation would be silently lost.
+state.saveEpoch = 0;
 
 const dirtyBadge = document.getElementById('dirty-badge');
 const saveHint = document.getElementById('save-hint');
@@ -1058,6 +1375,8 @@ const DIRTY_BADGE_DEFAULT_HTML = dirtyBadge.innerHTML;
 function setDirty(d) {
     state.dirty = d;
     if (d) {
+        // race-guard: bump epoch so any in-flight save can detect it raced a mutation.
+        state.saveEpoch++;
         // If a "Saved" flash is still running, cancel it so we don't get a
         // delayed green→hidden overwrite of our fresh amber "Unsaved" badge.
         if (saveFlashTimer) { clearTimeout(saveFlashTimer); saveFlashTimer = null; }
@@ -1070,6 +1389,22 @@ function setDirty(d) {
         dirtyBadge.classList.add('hidden');
         saveHint.classList.add('hidden');
         if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
+    }
+    updateWorkflowPanel();
+}
+
+function setStorageMode(mode, detail = '') {
+    state.storageMode = mode;
+    if (!storageModeBadge) return;
+    storageModeBadge.dataset.storageMode = mode;
+    if (mode === 'backend') {
+        storageModeBadge.textContent = detail || '后端同步已连接';
+    } else if (mode === 'local') {
+        storageModeBadge.textContent = detail || '本地演示模式 · 片段保存在浏览器';
+    } else if (mode === 'pending') {
+        storageModeBadge.textContent = detail || '本地副本待同步';
+    } else {
+        storageModeBadge.textContent = detail || '检查后端同步';
     }
 }
 
@@ -1105,7 +1440,7 @@ function flashSaveSuccess() {
 // a save after AUTOSAVE_DEBOUNCE_MS of no further edits. If a segment is
 // in-progress (S pressed but not yet closed), retry once it's closed so we
 // never persist half-states.
-function scheduleAutoSave() {
+function scheduleAutoSave(delayMs = AUTOSAVE_DEBOUNCE_MS) {
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
     autoSaveTimer = setTimeout(() => {
         autoSaveTimer = null;
@@ -1114,7 +1449,7 @@ function scheduleAutoSave() {
             return;
         }
         if (state.dirty) saveAll({ auto: true });
-    }, AUTOSAVE_DEBOUNCE_MS);
+    }, delayMs);
 }
 
 // Now that btn-mark-start exists, apply the initial active-skill tint.
@@ -1141,11 +1476,17 @@ function getAnnotatorId() {
     return id;
 }
 
-function commitSegment(start, end, skillId) {
+// Raw commit — always invoked through the commitSegment() wrapper below,
+// which pushes the undo snapshot first.
+function commitSegmentRaw(start, end, skillId) {
+    // defensive: enforce minimum width regardless of caller
+    if (end - start < MIN_FRAMES) {
+        end = start + MIN_FRAMES;
+    }
     const seg = {
         id: state.nextId++,
         annotator_id: getAnnotatorId(),
-        episode_index: 0,
+        episode_index: EPISODE_INDEX,   // from ?episode= (0 for the demo)
         start_frame: start,
         end_frame: end,
         skill_id: skillId,
@@ -1161,11 +1502,8 @@ function commitSegment(start, end, skillId) {
     // loop in their normal practice"). Replaces the previous auto-advance:
     // QA-then-move-on beats commit-and-fly-past for boundary accuracy. To
     // mark back-to-back without loop, press \\ once to disable.
-    state.selectedId = seg.id;
-    if (typeof setLoop === 'function') setLoop(true);
-    if (isFinite(video.duration)) video.currentTime = timeOfFrame(start);
-    if (typeof jklL === 'function') jklL();
-    showToast(`Added ${skillId} [${start}, ${end}) — looping for QA, press \\\\ to stop`, 'success');
+    enterSegmentQALoop(seg);
+    showToast(`Added ${skillId} [${start}, ${end}) — segment selected for QA`, 'success');
 }
 
 function toggleSegment() {
@@ -1179,9 +1517,10 @@ function toggleSegment() {
         segmentStatus.classList.remove('hidden');
         segmentStatus.innerHTML = `
             <i class="fa fa-circle text-accent" style="animation: pulse 1.5s ease-in-out infinite;"></i>
-            <span>Segment <span style="color:${skill.color}">${skill.id}</span> open at frame <span class="text-light">${curFrame}</span> — scrub to end and press <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd></span>
+            <span>Segment <span style="color:${safeCssColor(skill.color)}">${escapeHtml(skill.id)}</span> open at frame <span class="text-light">${curFrame}</span> — scrub to end and press <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd></span>
         `;
         renderPendingGhost();
+        updateWorkflowPanel();
     } else {
         // Close
         const start = state.pendingStart;
@@ -1194,9 +1533,11 @@ function toggleSegment() {
         if (end <= start) {
             showToast('终点必须晚于起点 (end must be > start)', 'error');
             renderPendingGhost();   // clear stale ghost on invalid close
+            updateWorkflowPanel();
             return;
         }
         commitSegment(start, end, state.activeSkillId);
+        updateWorkflowPanel();
     }
 }
 
@@ -1204,7 +1545,7 @@ btnMarkStart.addEventListener('click', toggleSegment);
 btnMarkEnd.addEventListener('click', toggleSegment);
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (isEditableTarget(e)) return;
     if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         toggleSegment();
@@ -1218,6 +1559,9 @@ document.addEventListener('keydown', (e) => {
 // ----------------------------------------------------------------------------
 let edgeDrag = null;
 const EDGE_ZONE = 8;  // pixels
+// Minimum segment width in frames — clamp each edge against the OTHER edge so
+// successive nudges/drags can never collapse a segment to zero or negative width.
+const MIN_FRAMES = 1;
 
 lanesSvg.addEventListener('mousedown', (e) => {
     if (e.target.tagName !== 'rect') return;
@@ -1254,9 +1598,9 @@ window.addEventListener('mousemove', (e) => {
     const frame = Math.round(pct * totalFrames());
     const { seg, side } = edgeDrag;
     if (side === 'start') {
-        seg.start_frame = Math.max(0, Math.min(seg.end_frame - 1, frame));
+        seg.start_frame = Math.max(0, Math.min(seg.end_frame - MIN_FRAMES, frame));
     } else {
-        seg.end_frame = Math.max(seg.start_frame + 1, Math.min(totalFrames(), frame));
+        seg.end_frame = Math.max(seg.start_frame + MIN_FRAMES, Math.min(totalFrames(), frame));
     }
     // Visual feedback: scrub the video to follow the dragged edge.
     if (isFinite(video.duration)) video.currentTime = timeOfFrame(frame);
@@ -1406,7 +1750,7 @@ function _createSegmentRow(seg) {
 
     // Click row → seek + select (skip when click target is input/select/button)
     row.addEventListener('click', (e) => {
-        if (['INPUT', 'SELECT'].includes(e.target.tagName) || e.target.closest('button')) return;
+        if (isEditableTarget(e) || e.target.closest('button')) return;
         const s = _segByRow(row);
         if (!s) return;
         state.selectedId = s.id;
@@ -1533,6 +1877,7 @@ function _patchSegmentRow(row, seg, iouMatch) {
 
 function renderSegmentList() {
     segCount.textContent = `(${state.segments.length})`;
+    updateWorkflowPanel();
     renderIouSummary();
     if (state.segments.length === 0) {
         // Drop all rows; show empty state
@@ -1574,35 +1919,105 @@ renderSegmentList();
 console.log('embodied.js: segment list ready');
 
 // ----------------------------------------------------------------------------
-// Save / Load via backend at http://127.0.0.1:8001
+// Save / Load via the backend (API_BASE + EPISODE_ID are derived at the top
+// of this module from the <meta name="api-base"> tag and ?dataset/?episode).
 // ----------------------------------------------------------------------------
 
 const saveBtn = document.getElementById('save-btn');
-const EPISODE_ID = 'demo_episode';
-const API_BASE = 'http://127.0.0.1:8001';
 
 // In-flight guard so a manual click during a pending auto-save (or vice-versa)
 // doesn't fire two concurrent POSTs and let the wrong one win.
 let saveInFlight = false;
+
+function segmentsForPersistence(rawSegments) {
+    return rawSegments
+        .filter(s => s.end_frame > s.start_frame)
+        .map(s => ({
+            annotator_id: s.annotator_id,
+            episode_index: s.episode_index,
+            start_frame: s.start_frame,
+            end_frame: s.end_frame,
+            skill_id: s.skill_id,
+            success: s.success,
+        }));
+}
+
+function localSegmentsKey(annotatorId) {
+    return `embodied.segments.${EPISODE_ID}.${annotatorId}`;
+}
+
+function localPendingSyncKey(annotatorId) {
+    return `embodied.pending_sync.${EPISODE_ID}.${annotatorId}`;
+}
+
+function saveSegmentsLocal(segments, annotatorId = getAnnotatorId()) {
+    localStorage.setItem(localSegmentsKey(annotatorId), JSON.stringify(segments));
+}
+
+function loadSegmentsLocal(annotatorId = getAnnotatorId()) {
+    try {
+        const raw = localStorage.getItem(localSegmentsKey(annotatorId));
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function markLocalPendingSync(annotatorId = getAnnotatorId(), segmentCount = 0) {
+    try {
+        localStorage.setItem(localPendingSyncKey(annotatorId), JSON.stringify({
+            episode_id: EPISODE_ID,
+            annotator_id: annotatorId,
+            segment_count: segmentCount,
+            saved_at: new Date().toISOString(),
+        }));
+    } catch (e) {
+        // If storage metadata fails but segments were saved, keep the save path
+        // non-blocking and rely on the visible local-mode badge.
+    }
+}
+
+function clearLocalPendingSync(annotatorId = getAnnotatorId()) {
+    try {
+        localStorage.removeItem(localPendingSyncKey(annotatorId));
+    } catch (e) {
+        // Ignore storage cleanup failures; backend save already succeeded.
+    }
+}
+
+function hasLocalPendingSync(annotatorId = getAnnotatorId()) {
+    try {
+        return localStorage.getItem(localPendingSyncKey(annotatorId)) !== null;
+    } catch (e) {
+        return false;
+    }
+}
 
 async function saveAll({ auto = false } = {}) {
     if (saveInFlight) {
         // If auto fires while manual is in flight, silently skip — the manual
         // save will land what we have. If manual fires during auto, also skip
         // and let auto finish (manual will re-schedule via setDirty if state
-        // hasn't been cleaned yet).
+        // hasn't been cleaned yet). For manual clicks, surface a hint so the
+        // user knows their click was acknowledged (data is safe either way).
+        if (!auto) showToast('保存中…请稍候 Save already running', 'info');
         return;
     }
     saveInFlight = true;
+    // race-guard: snapshot the mutation generation; if it moves before the
+    // response lands, a fresh edit raced us and we must NOT clear dirty.
+    const epoch = state.saveEpoch;
     const annotator_id = getAnnotatorId();
-    const segments = state.segments.map(s => ({
-        annotator_id: s.annotator_id,
-        episode_index: s.episode_index,
-        start_frame: s.start_frame,
-        end_frame: s.end_frame,
-        skill_id: s.skill_id,
-        success: s.success,
-    }));
+    const rawSegments = state.segments;
+    // Defensive validator: drop any zero/negative-width seg before POST.
+    // Should be unreachable after MIN_FRAMES clamps; belt-and-suspenders so a
+    // future regression can't push an invalid seg server-side (422).
+    const segments = segmentsForPersistence(rawSegments);
+    if (segments.length !== rawSegments.length) {
+        console.warn('saveAll: dropped', rawSegments.length - segments.length, 'zero-width segment(s) before POST');
+    }
     // Loading state:
     //   - Manual save: prominent button-spinner so the click registers
     //   - Auto-save:   quiet badge swap so the labeler isn't interrupted
@@ -1618,29 +2033,62 @@ async function saveAll({ auto = false } = {}) {
         `;
     }
     try {
+        if (state.storageMode === 'local') {
+            saveSegmentsLocal(segments, annotator_id);
+            markLocalPendingSync(annotator_id, segments.length);
+            if (!auto) showToast(`已保存 ${segments.length} 个片段到本地演示`, 'success');
+            if (state.saveEpoch === epoch) {
+                setDirty(false);
+                flashSaveSuccess();
+            } else {
+                scheduleAutoSave();
+            }
+            return;
+        }
         const r = await fetch(`${API_BASE}/api/embodied/segments`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                // Defense-in-depth: server requires header == body annotator_id.
+                'X-Annotator-Id': annotator_id,
+            },
             body: JSON.stringify({ episode_id: EPISODE_ID, annotator_id, segments }),
         });
         if (!r.ok) {
             const txt = await r.text();
-            showToast(`${auto ? '自动保存' : '保存'}失败: ${r.status} ${txt.slice(0, 80)}`, 'error');
-            if (auto) dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
-            return;
+            throw new Error(`${r.status} ${txt.slice(0, 80)}`);
         }
         const data = await r.json();
+        setStorageMode('backend', '后端同步已连接');
         if (!auto) {
             showToast(`已保存 ${data.written} 个片段`, 'success');
         }
-        // setDirty(false) hides the badge + clears the auto-save timer;
-        // flashSaveSuccess() then re-shows it briefly in the green success
-        // state so the labeler gets visible confirmation (auto + manual).
-        setDirty(false);
-        flashSaveSuccess();
+        if (state.saveEpoch === epoch) {
+            clearLocalPendingSync(annotator_id);
+            // No mutation raced us — safe to clear dirty + flash success.
+            setDirty(false);
+            flashSaveSuccess();
+        } else {
+            // Mutation happened during the in-flight POST; that mutation's
+            // setDirty(true) already armed a fresh timer, but re-arm
+            // defensively so we never end up dirty-but-untimed.
+            scheduleAutoSave();
+        }
     } catch (e) {
-        showToast(`${auto ? '自动保存' : '保存'}失败：后端无响应 (${e.message})`, 'error');
-        if (auto) dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
+        saveSegmentsLocal(segments, annotator_id);
+        markLocalPendingSync(annotator_id, segments.length);
+        setStorageMode('local', '本地演示模式 · 后端不可用，片段保存在浏览器');
+        if (auto) {
+            dirtyBadge.innerHTML = DIRTY_BADGE_DEFAULT_HTML;
+        } else {
+            showToast(`后端不可用，已保存 ${segments.length} 个片段到本地演示`, 'success');
+        }
+        if (state.saveEpoch === epoch) {
+            setDirty(false);
+            flashSaveSuccess();
+        } else {
+            scheduleAutoSave();
+        }
     } finally {
         saveInFlight = false;
         if (!auto) {
@@ -1653,25 +2101,48 @@ async function saveAll({ auto = false } = {}) {
 
 async function loadExisting() {
     const annotator_id = getAnnotatorId();
+    const localPendingSync = hasLocalPendingSync(annotator_id);
+    setStorageMode('checking', '检查后端同步');
     try {
-        const r = await fetch(`${API_BASE}/api/embodied/segments?episode_id=${EPISODE_ID}&annotator_id=${annotator_id}`);
-        if (!r.ok) return;
+        const r = await fetch(`${API_BASE}/api/embodied/segments?episode_id=${EPISODE_ID}&annotator_id=${annotator_id}`, {
+            // Defense-in-depth: server requires header == query annotator_id.
+            headers: { 'X-Annotator-Id': annotator_id },
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const segs = await r.json();
+        if (localPendingSync) {
+            const localSegments = loadSegmentsLocal(annotator_id);
+            state.segments = localSegments.map(s => ({ ...s, id: state.nextId++ }));
+            renderLanes();
+            renderSegmentList();
+            setDirty(true);
+            setStorageMode('pending', '本地副本待同步 · 后端已恢复');
+            scheduleAutoSave(0);
+            showToast(`已恢复 ${localSegments.length} 个待同步本地片段，正在同步后端`, 'info');
+            return;
+        }
         // Tag each loaded segment with a fresh client id (server doesn't track ids)
         state.segments = segs.map(s => ({ ...s, id: state.nextId++ }));
         renderLanes();
         renderSegmentList();
         setDirty(false);   // freshly loaded = pristine
+        setStorageMode('backend', '后端同步已连接');
         if (segs.length) showToast(`已加载 ${segs.length} 个保存的片段`);
     } catch (e) {
-        showToast(`无法加载已保存段 (${e.message})`, 'error');
+        const segs = loadSegmentsLocal(annotator_id);
+        state.segments = segs.map(s => ({ ...s, id: state.nextId++ }));
+        renderLanes();
+        renderSegmentList();
+        setDirty(false);
+        setStorageMode('local', '本地演示模式 · 片段保存在浏览器');
+        if (segs.length) showToast(`已加载 ${segs.length} 个本地演示片段`);
     }
 }
 
 // ⌘S / Ctrl+S — natural save shortcut. preventDefault stops the browser
 // Save-Page dialog from intercepting.
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (isEditableTarget(e)) return;
     if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
         saveAll();
@@ -1679,9 +2150,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Protect unsaved work on navigation. Browsers show their own dialog; we just
-// trigger it by setting returnValue when state.dirty.
+// trigger it by setting returnValue when state.dirty OR a save is in flight
+// (closing mid-POST cancels the fetch — the user may have hit Save and assumed
+// it landed; surface the prompt so they can wait one more second).
 window.addEventListener('beforeunload', (e) => {
-    if (state.dirty) {
+    if (state.dirty || saveInFlight) {
         e.preventDefault();
         e.returnValue = '';   // required by some browsers to trigger the prompt
     }
@@ -1691,6 +2164,73 @@ saveBtn.addEventListener('click', saveAll);
 
 loadExisting();
 console.log('embodied.js: save/load ready');
+
+// ----------------------------------------------------------------------------
+// Dataset/episode picker — populated from the backend registry. Hidden until
+// the registry responds, so the zero-config static demo shows no dead control.
+// ----------------------------------------------------------------------------
+async function initEpisodePicker() {
+    const picker = document.getElementById('episode-picker');
+    if (!picker) return;
+    try {
+        const r = await fetch(`${API_BASE}/api/embodied/datasets`);
+        if (!r.ok) return;
+        const datasets = await r.json();
+        const entries = [];
+        for (const ds of datasets) {
+            try {
+                const er = await fetch(`${API_BASE}/api/embodied/datasets/${encodeURIComponent(ds.id)}/episodes`);
+                if (!er.ok) continue;
+                for (const ep of await er.json()) {
+                    entries.push({
+                        dataset: ds.id,
+                        index: ep.episode_index,
+                        task: ep.task || '',
+                        annotated: Boolean(ep.has_annotations),
+                    });
+                }
+            } catch (e) {
+                // One unreadable dataset shouldn't hide the rest.
+            }
+        }
+        if (!entries.length) return;
+        picker.textContent = '';   // options built via createElement — no markup interpolation
+        for (const entry of entries) {
+            const opt = document.createElement('option');
+            opt.value = `${entry.dataset}:${entry.index}`;
+            const task = entry.task ? ` — ${entry.task.slice(0, 40)}` : '';
+            opt.textContent = `${entry.dataset} · ep ${entry.index}${entry.annotated ? ' ●' : ''}${task}`;
+            opt.selected = entry.dataset === DATASET_ID && entry.index === EPISODE_INDEX;
+            picker.appendChild(opt);
+        }
+        // Current URL not in the registry (e.g. out-of-range episode): a bare
+        // <select> would silently display the FIRST option as current, making
+        // that episode unreachable (re-selecting fires no change event). Show
+        // a truthful disabled placeholder instead.
+        if (!entries.some(e => e.dataset === DATASET_ID && e.index === EPISODE_INDEX)) {
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.disabled = true;
+            placeholder.selected = true;
+            placeholder.textContent = `${DATASET_ID} · ep ${EPISODE_INDEX}（不可用）`;
+            picker.prepend(placeholder);
+        }
+        picker.addEventListener('change', () => {
+            if (!picker.value) return;   // disabled placeholder
+            const [ds, ix] = picker.value.split(':');
+            const dest = new URL(window.location.href);
+            dest.searchParams.set('dataset', ds);
+            dest.searchParams.set('episode', ix);
+            // Full navigation — per-episode state resets cleanly, and the
+            // beforeunload guard protects unsaved segments.
+            window.location.href = dest.toString();
+        });
+        picker.classList.remove('hidden');
+    } catch (e) {
+        // Backend unreachable — leave the picker hidden; the static demo works.
+    }
+}
+initEpisodePicker();
 
 // ----------------------------------------------------------------------------
 // Hotkey overlay + remaining shortcuts: Q/E nav, [/] nudge, Backspace delete, Z undo
@@ -1743,12 +2283,14 @@ function redo() {
     setDirty(true);
 }
 
-// Wrap commitSegment to push an undo snapshot BEFORE adding
-const _origCommit = commitSegment;
-commitSegment = function (start, end, skillId) {
+// commitSegment = undo snapshot + raw commit. A named wrapper (not a
+// reassignment of the original declaration) — reassignment only worked
+// because function declarations are var-like, and a refactor to const
+// would have silently broken the undo hook.
+function commitSegment(start, end, skillId) {
     pushUndoSnapshot();
-    _origCommit(start, end, skillId);
-};
+    commitSegmentRaw(start, end, skillId);
+}
 
 function selectedSegment() {
     return state.segments.find(s => s.id === state.selectedId);
@@ -1759,9 +2301,10 @@ function nudgeEdge(side, delta) {
     if (!seg) return;
     pushUndoSnapshot();
     if (side === 'left') {
-        seg.start_frame = Math.max(0, seg.start_frame + delta);
+        // Clamp against the opposite edge so nudging never collapses width to 0.
+        seg.start_frame = Math.max(0, Math.min(seg.end_frame - MIN_FRAMES, seg.start_frame + delta));
     } else {
-        seg.end_frame = Math.max(seg.start_frame + 1, seg.end_frame + delta);
+        seg.end_frame = Math.max(seg.start_frame + MIN_FRAMES, Math.min(totalFrames(), seg.end_frame + delta));
     }
     renderLanes();
     renderSegmentList();
@@ -1812,7 +2355,7 @@ function undo() {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (isEditableTarget(e)) return;
     // ? toggles overlay. Note: Shift+/ produces "?" on US keyboards.
     if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
@@ -1854,7 +2397,7 @@ document.addEventListener('keydown', (e) => {
             segmentStatus.classList.remove('hidden');
             segmentStatus.innerHTML = `
                 <i class="fa fa-circle text-accent" style="animation: pulse 1.5s ease-in-out infinite;"></i>
-                <span>Segment <span style="color:${skill.color}">${skill.id}</span> open at frame <span class="text-light">${state.pendingStart}</span> — press <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">O</kbd> or <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd> at end</span>
+                <span>Segment <span style="color:${safeCssColor(skill.color)}">${escapeHtml(skill.id)}</span> open at frame <span class="text-light">${state.pendingStart}</span> — press <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">O</kbd> or <kbd class="px-1 bg-zinc-800 ring-1 ring-zinc-700 rounded text-zinc-300">S</kbd> at end</span>
             `;
             renderPendingGhost();
         } else {

@@ -27,7 +27,9 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 echo "[dev] static page  -> http://127.0.0.1:8000/embodied.html"
-( cd "$ROOT" && "$VENV_PY" -m http.server 8000 ) &
+# --bind 127.0.0.1: http.server defaults to 0.0.0.0, which would serve the
+# whole repo tree to the local network.
+( cd "$ROOT" && "$VENV_PY" -m http.server 8000 --bind 127.0.0.1 ) &
 STATIC_PID=$!
 
 echo "[dev] backend API  -> http://127.0.0.1:8001 (uvicorn, reload)"

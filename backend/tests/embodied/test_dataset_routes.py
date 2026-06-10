@@ -72,6 +72,40 @@ def test_list_episodes_has_annotations_true_when_annotator_file_present(recorded
     assert ep1["has_annotations"] is False
 
 
+def test_list_episodes_has_annotations_true_for_api_saved_segments(recorded_client):
+    """Segments saved through POST /segments must flip has_annotations.
+
+    WHY: the labeler addresses episodes as <dataset_id>_ep<episode_index>
+    (embodied.js EPISODE_ID), so the episode list's annotated-marker is the
+    only signal a labeler has that an episode is already done. If the flag
+    ignored the API's own write store, every episode would forever show
+    unannotated and labelers would double-label.
+    """
+    client, _, _ = recorded_client
+    annotator_id = "22222222-2222-2222-2222-222222222222"
+    r = client.post(
+        "/api/embodied/segments",
+        headers={"X-Annotator-Id": annotator_id},
+        json={
+            "episode_id": "recorded_ep1",
+            "annotator_id": annotator_id,
+            "segments": [{
+                "annotator_id": annotator_id,
+                "episode_index": 1,
+                "start_frame": 0,
+                "end_frame": 2,
+                "skill_id": "reach",
+            }],
+        },
+    )
+    assert r.status_code == 200, r.text
+    eps = client.get("/api/embodied/datasets/recorded/episodes").json()
+    ep1 = next(e for e in eps if e["episode_index"] == 1)
+    assert ep1["has_annotations"] is True
+    ep0 = next(e for e in eps if e["episode_index"] == 0)
+    assert ep0["has_annotations"] is False
+
+
 def test_list_episodes_unknown_dataset_404(recorded_client):
     client, _, _ = recorded_client
     r = client.get("/api/embodied/datasets/bogus/episodes")
@@ -116,12 +150,21 @@ def test_get_episode_bundle_gold_loaded_when_present(recorded_client):
     client, ds_root, _ = recorded_client
     gold_dir = ds_root / "meta" / "annotations" / "_gold"
     gold_dir.mkdir(parents=True, exist_ok=True)
+    # First line is malformed (start_frame == end_frame violates the schema's
+    # start<end invariant): one bad gold line must not 500 the whole episode
+    # bundle — _load_gold documents skip-don't-500 and this pins it.
+    bad_line = (
+        '{"annotator_id":"00000000-0000-0000-0000-000000000000",'
+        '"episode_index":0,"start_frame":3,"end_frame":3,"skill_id":"bad"}\n'
+    )
     gold_line = (
         '{"annotator_id":"00000000-0000-0000-0000-000000000000",'
         '"episode_index":0,"start_frame":0,"end_frame":3,"skill_id":"reach"}\n'
     )
-    (gold_dir / "subtask_segments.v1.jsonl").write_text(gold_line)
-    body = client.get("/api/embodied/datasets/recorded/episodes/0").json()
+    (gold_dir / "subtask_segments.v1.jsonl").write_text(bad_line + gold_line)
+    r = client.get("/api/embodied/datasets/recorded/episodes/0")
+    assert r.status_code == 200, r.text
+    body = r.json()
     assert body["gold"] is not None
     assert len(body["gold"]) == 1
     assert body["gold"][0]["skill_id"] == "reach"
@@ -131,6 +174,82 @@ def test_get_episode_bundle_unknown_dataset_404(recorded_client):
     client, _, _ = recorded_client
     r = client.get("/api/embodied/datasets/bogus/episodes/0")
     assert r.status_code == 404
+
+
+def test_get_episode_bundle_out_of_range_404(recorded_client):
+    """Out-of-range/negative indices are routine client states (deleted or
+    renumbered episodes in a labeler URL), so they must map to 404 like every
+    other miss — not leak get_episode_meta's IndexError as a 500."""
+    client, _, _ = recorded_client
+    for ix in (99, -1):
+        r = client.get(f"/api/embodied/datasets/recorded/episodes/{ix}")
+        assert r.status_code == 404, f"episodes/{ix}: {r.status_code} {r.text}"
+
+
+def test_concurrent_bundle_requests_serialize_materialization(recorded_client, monkeypatch):
+    """Two simultaneous first requests for the same uncached episode must not
+    both run the ffmpeg pipeline: overlapping materialize() calls write the
+    same clip/sprite with -y, and a torn bundle can then be sealed behind the
+    .complete sentinel and served forever. The sentinel guards against
+    crashes, not concurrency — the route must serialize per episode."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import api.embodied.routes as routes_mod
+
+    client, _, _ = recorded_client
+    real = routes_mod.materialize
+    guard = threading.Lock()
+    state = {"active": 0, "max_active": 0}
+
+    def tracking_materialize(*args, **kwargs):
+        with guard:
+            state["active"] += 1
+            state["max_active"] = max(state["max_active"], state["active"])
+        try:
+            time.sleep(0.25)  # widen the race window for unserialized callers
+            return real(*args, **kwargs)
+        finally:
+            with guard:
+                state["active"] -= 1
+
+    monkeypatch.setattr(routes_mod, "materialize", tracking_materialize)
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        futures = [
+            ex.submit(client.get, "/api/embodied/datasets/recorded/episodes/0")
+            for _ in range(2)
+        ]
+        responses = [f.result() for f in futures]
+    assert all(r.status_code == 200 for r in responses)
+    assert state["max_active"] == 1, "materialize() ran concurrently for the same episode"
+
+
+def test_list_datasets_skips_recorded_when_root_missing(tmp_path, monkeypatch):
+    """A stale/nonexistent XINGJU_EMBODIED_DATASET_ROOT (a plausible ops state
+    the dev.sh env docs invite) must not 500 the registry and hide the
+    always-available demo dataset; the recorded entry is skipped instead."""
+    monkeypatch.setenv("XINGJU_EMBODIED_DATASET_ROOT", str(tmp_path / "missing"))
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    r = client.get("/api/embodied/datasets")
+    assert r.status_code == 200, r.text
+    ids = [d["id"] for d in r.json()]
+    assert "demo" in ids
+    assert "recorded" not in ids
+
+
+def test_main_app_wiring_static_mounts_and_router():
+    """Pin the REAL api.main app wiring (the other tests hand-build a mirror
+    app): a typo'd mount path or wrong parents[] resolution in main.py would
+    pass the whole fixture-built suite while every video URL 404s in the real
+    app. Lifespan tolerates Postgres being down, so this runs anywhere."""
+    from api.main import app as main_app
+
+    with TestClient(main_app) as c:
+        assert c.get("/embodied-assets/demo_episode.mp4").status_code == 200
+        assert c.get("/api/embodied/datasets").status_code == 200
 
 
 @pytest.fixture
@@ -188,3 +307,36 @@ def test_demo_episode_bundle_served_from_assets(demo_client):
 def test_demo_episode_out_of_range_404(demo_client):
     r = demo_client.get("/api/embodied/datasets/demo/episodes/1")
     assert r.status_code == 404
+
+
+def test_demo_has_annotations_true_for_api_saved_segments(demo_client):
+    """Demo saves land under the HISTORICAL id 'demo_episode' (not 'demo_ep0')
+    and must flip the demo episode's has_annotations.
+
+    WHY: the demo branch carries bespoke logic — the legacy episode_id and an
+    episode-scoped store where the directory name (not each line's
+    episode_index stamp) is authoritative. Old frontends stamped indices
+    inconsistently; a stamp re-filter would make the picker's annotated-marker
+    lie False over real saved work.
+    """
+    annotator_id = "33333333-3333-3333-3333-333333333333"
+    before = demo_client.get("/api/embodied/datasets/demo/episodes").json()
+    assert before[0]["has_annotations"] is False
+    r = demo_client.post(
+        "/api/embodied/segments",
+        headers={"X-Annotator-Id": annotator_id},
+        json={
+            "episode_id": "demo_episode",
+            "annotator_id": annotator_id,
+            "segments": [{
+                "annotator_id": annotator_id,
+                "episode_index": 0,
+                "start_frame": 0,
+                "end_frame": 5,
+                "skill_id": "reach",
+            }],
+        },
+    )
+    assert r.status_code == 200, r.text
+    after = demo_client.get("/api/embodied/datasets/demo/episodes").json()
+    assert after[0]["has_annotations"] is True
