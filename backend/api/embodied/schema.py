@@ -28,6 +28,10 @@ class SubtaskSegment(BaseModel):
 
     @model_validator(mode="after")
     def _check_frame_order(self) -> "SubtaskSegment":
+        # Owns the end>start invariant. Non-negativity is enforced live by
+        # Field(ge=0) on start_frame / end_frame above (that check fires
+        # *before* this model_validator in mode='after', so a redundant
+        # branch here would be unreachable).
         if self.start_frame >= self.end_frame:
             raise ValueError(
                 f"start_frame ({self.start_frame}) must be < end_frame ({self.end_frame})"
