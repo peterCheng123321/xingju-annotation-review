@@ -150,6 +150,7 @@
     border-bottom: 1px solid var(--ds-line);
     color: var(--ds-ink);
     font-family: "IBM Plex Mono", ui-monospace, monospace;
+    /* 14px: the only upsized text — the palette input is the page's focal point when open */
     font-size: 14px;
     padding: 12px 14px;
     outline: none;
@@ -189,5 +190,8 @@
 /* ---- restyle overrides for existing embodied components ----------------- */
 /* Cards dissolve into the tiling: regions separate by hairlines, not boxes. */
 .console .embodied-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+/* !important: .text-light is re-mapped by embodied.css inside .embodied-page
+   scope at equal-or-higher specificity for the light theme; this must win on
+   the dark ground regardless of import order. */
 .console .text-light { color: var(--ds-ink) !important; }
 .console .embodied-helpbar { display: none; }

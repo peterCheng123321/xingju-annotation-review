@@ -15,15 +15,17 @@ function assert(condition, message) {
 // ---------------------------------------------------------------------------
 
 const css = read('assets/console/console.css');
+// Strip comments so a note like "was: box-shadow: …" can't false-fail audits.
+const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 // Token re-binding: the chassis restyles existing components by re-binding
 // the --ds-* custom properties inside the .console scope.
 assert(/\.console\s*\{[^}]*--ds-canvas:/s.test(css), 'console.css must re-bind --ds-canvas inside .console scope');
-assert(/--ds-ink:\s*#e/i.test(css), 'console ink must be a light value (dark ground)');
+assert(/--ds-ink:\s*#e[0-9a-f]{2,5}/i.test(css), 'console ink must be a light value (dark ground)');
 assert(css.includes('--ds-line:'), 'console.css must re-bind the hairline token');
 
 // Hairline tiling, not cards: shadows and rounded separators are CRM grammar.
-assert(!/box-shadow:\s*(?!\s*none)/.test(css), 'console.css must not cast shadows (hairline tiling only)');
+assert(!/box-shadow:\s*(?!\s*none)/.test(cssNoComments), 'console.css must not cast shadows (hairline tiling only)');
 
 // Chassis regions exist as named grid areas.
 for (const area of ['tree', 'viewport', 'inspector', 'conductor', 'bottombar']) {
@@ -36,15 +38,20 @@ assert(css.includes('.console-modes'), 'console.css must style the bottom mode s
 assert(css.includes('.console-status'), 'console.css must style the bottom status strip');
 
 // CJK floor: no font-size below 13px except the documented Latin-only
-// micro-label class (.console-micro) and mono numerics (.console-mono-9/10).
-const tooSmall = [...css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)]
-  .map((m) => parseFloat(m[1]))
-  .filter((v) => v < 13);
-const allowed = [...css.matchAll(/\.console-(?:micro|mono-\d+)[^}]*font-size:\s*(\d+(?:\.\d+)?)px/gs)]
-  .map((m) => parseFloat(m[1]));
+// micro-label class (.console-micro) and mono numerics (.console-mono-*).
+// Per-rule attribution (not count-matching): each sub-13px declaration must
+// live in a rule whose selector carries an exempted class.
+const cjkViolations = [...cssNoComments.matchAll(/([^{}]+)\{([^}]*)\}/gs)]
+  .flatMap(([, selector, body]) =>
+    [...body.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)]
+      .map((m) => parseFloat(m[1]))
+      .filter((v) => v < 13)
+      .map((v) => ({ selector: selector.trim(), v }))
+  )
+  .filter(({ selector }) => !/\.console-(?:micro|mono-\d+)/.test(selector));
 assert(
-  tooSmall.length === allowed.length,
-  `CJK floor: ${tooSmall.length - allowed.length} sub-13px font-size rule(s) outside .console-micro/.console-mono-* — Chinese labels must stay >=13px`
+  cjkViolations.length === 0,
+  `CJK floor: sub-13px font-size outside .console-micro/.console-mono-*: ${cjkViolations.map((x) => `${x.selector} (${x.v}px)`).join(', ')}`
 );
 
 console.log('Console design audit passed');
