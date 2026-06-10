@@ -28,16 +28,16 @@ const bodyClass = getClassFor(/<body[^>]*class="([^"]*)"/, 'body class');
 assert(bodyClass.includes('embodied-page'), 'embodied page should use the CRM-aligned page class');
 assert(!bodyClass.includes('bg-dark text-light'), 'embodied page should not use the old isolated dark body theme');
 
-const headerClass = getClassFor(/<header[^>]*class="([^"]*)"/, 'header class');
-assert(headerClass.includes('app-header'), 'header should reuse the CRM app-header pattern');
-assert(headerClass.includes('embodied-app-header'), 'header should have the embodied CRM alignment class');
-assert(html.includes('brand-logo-svg'), 'header should use the same coded SVG brand mark as the CRM');
-
-const mainClass = getClassFor(/<main[^>]*class="([^"]*)"/, 'main class');
-assert(mainClass.includes('embodied-main'), 'main should use the CRM-aligned embodied grid');
+// WHY: console grammar — navigation is selection in a data tree, not a select
+// control in a top bar. The tree container is populated by embodied-console.js.
+assert(html.includes('id="episode-tree"'), 'left rail must expose the episode tree container');
+assert(/<body[^>]*class="[^"]*console/.test(html), 'labeler must opt into the console scope');
+assert(!/<header class="app-header/.test(html), 'console pages must not have a top app header');
+assert(html.includes('class="console-chassis"'), 'labeler must use the chassis grid');
+assert(html.includes('console-modes'), 'labeler must carry the bottom mode strip');
+assert(html.includes('assets/console/console.css'), 'labeler must load the console chassis CSS');
 
 for (const [id, requiredClass] of [
-  ['video-section', 'embodied-video-card'],
   ['palette-section', 'embodied-palette-card'],
   ['timeline-section', 'embodied-timeline-card'],
   ['segments-section', 'embodied-segments-card'],
@@ -47,8 +47,6 @@ for (const [id, requiredClass] of [
   assert(className.includes(requiredClass), `${id} should use ${requiredClass}`);
   assert(!className.includes('bg-zinc-900'), `${id} should not carry the old dark card shell`);
 }
-
-assert(html.includes('embodied-helpbar'), 'page should convert the raw shortcut strip into a CRM help bar');
 assert(html.includes('embodied-savebar'), 'page should use a dedicated save bar rather than a loose footer row');
 assert(html.includes('embodied-empty-segments'), 'empty segment state should have a designed workflow container');
 assert(html.includes('embodied-workflow-panel'), 'segments rail should expose a compact workflow state panel');
@@ -167,7 +165,6 @@ assert(/IS_DEMO_SOURCE \? 'demo_episode'/.test(js), 'demo must keep its historic
 // is has_annotations lying False forever. Pin the exact derivation.
 assert(js.includes(': `${DATASET_ID}_ep${EPISODE_INDEX}`'), 'non-demo EPISODE_ID derivation must stay {dataset}_ep{index} — backend _has_annotations depends on it');
 assert(js.includes("querySelector('source')?.removeAttribute('src')"), 'non-demo startup must cancel the demo <source> so a failed bundle fetch cannot leave the wrong video labeled as ready');
-assert(html.includes('id="episode-picker"'), 'header should expose the episode picker select');
 assert(js.includes('initEpisodePicker'), 'embodied JS should populate the episode picker from the dataset registry');
 
 // --- Injection hygiene: schema-sourced values are data, not markup ---

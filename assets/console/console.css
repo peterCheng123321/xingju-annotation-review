@@ -195,3 +195,14 @@
    the dark ground regardless of import order. */
 .console .text-light { color: var(--ds-ink) !important; }
 .console .embodied-helpbar { display: none; }
+
+/* ---- Task 2 dark-ground overrides (.console scope only) ---- */
+/* .embodied-video-meta chip: hardcoded rgba(255,255,255,0.86) reads as a
+   bright white pill on the dark instrument ground — replace with a dark tinted surface. */
+.console .embodied-video-meta { background: rgba(20, 22, 25, 0.82); border-color: var(--ds-line-strong); }
+/* .timeline-track-row focus highlight: white fade-to-transparent endpoint
+   of the gradient is innocuous but the brand-tint start stays appropriate. */
+.console .timeline-track-row.timeline-track-focused { background: linear-gradient(90deg, rgba(174, 191, 187, 0.08), rgba(0, 0, 0, 0)); }
+/* .embodied-page body background: token --ds-canvas re-binds correctly in
+   .console scope; no extra override needed — token handles it. */
+/* #thumb-strip background: already uses --ds-surface-sunk token — handled. */
