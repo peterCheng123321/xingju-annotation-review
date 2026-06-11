@@ -141,9 +141,7 @@ assert(!js.includes('Legacy block below is now dead'), 'embodied JS should not k
 for (const requiredCss of [
   '--ds-brand',
   '.embodied-page',
-  '.embodied-main',
   '.embodied-card',
-  '.embodied-helpbar',
   '.embodied-controls',
   '@media (max-width: 900px)',
 ]) {
@@ -165,7 +163,6 @@ assert(/IS_DEMO_SOURCE \? 'demo_episode'/.test(js), 'demo must keep its historic
 // is has_annotations lying False forever. Pin the exact derivation.
 assert(js.includes(': `${DATASET_ID}_ep${EPISODE_INDEX}`'), 'non-demo EPISODE_ID derivation must stay {dataset}_ep{index} — backend _has_annotations depends on it');
 assert(js.includes("querySelector('source')?.removeAttribute('src')"), 'non-demo startup must cancel the demo <source> so a failed bundle fetch cannot leave the wrong video labeled as ready');
-assert(js.includes('initEpisodePicker'), 'embodied JS should populate the episode picker from the dataset registry');
 
 // --- Injection hygiene: schema-sourced values are data, not markup ---
 // WHY: skill ids/colors come from fetched JSON; unescaped interpolation into

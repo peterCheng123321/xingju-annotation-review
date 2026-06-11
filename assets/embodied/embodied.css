@@ -30,116 +30,11 @@
     font-family: "IBM Plex Sans SC", system-ui, sans-serif;
 }
 
-.app-header.embodied-app-header {
-    position: sticky;
-    top: 0;
-    z-index: 50;
-    border-bottom: 1px solid var(--ds-line);
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(14px);
-}
 
-.embodied-header-inner {
-    display: flex;
-    min-height: 4.45rem;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.75rem clamp(1rem, 2.4vw, 2rem);
-}
-
-.embodied-brand-lockup,
-.embodied-header-actions {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.75rem;
-}
-
-.embodied-back-link {
-    display: inline-flex;
-    min-height: 2.45rem;
-    align-items: center;
-    gap: 0.45rem;
-    border: 1px solid var(--ds-line);
-    border-radius: 0.5rem;
-    padding: 0 0.75rem;
-    color: var(--ds-brand);
-    font-weight: 600;
-    white-space: nowrap;
-    background: var(--ds-surface);
-}
-
-.embodied-back-link:hover {
-    border-color: var(--ds-line-strong);
-    background: var(--ds-brand-tint);
-}
-
-.embodied-brand-divider {
-    width: 1px;
-    height: 2rem;
-    background: var(--ds-line);
-}
-
-.brand-logo-svg {
-    width: 2.5rem;
-    height: 2.5rem;
-    flex: 0 0 auto;
-}
-
-.brand-logo-svg .brand-logo-core {
-    fill: var(--ds-brand);
-}
-
-.brand-logo-svg .brand-logo-line,
-.brand-logo-svg .brand-logo-node {
-    stroke: var(--ds-brand);
-}
-
-.embodied-page-title {
-    margin: 0;
-    color: var(--ds-ink);
-    font-size: 1.2rem;
-    font-weight: 700;
-    line-height: 1.2;
-}
-
-.embodied-task-line {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.4rem;
-    margin-top: 0.2rem;
-    color: var(--ds-ink-soft);
-    font-size: 0.82rem;
-}
-
-.embodied-task-line i {
-    color: var(--ds-accent);
-}
-
-.embodied-dataset-chip,
-.embodied-autosave-indicator,
-.embodied-helpbar span:not(.embodied-helpbar-title),
 .embodied-panel-heading small {
     color: var(--ds-ink-soft);
 }
 
-.embodied-dataset-chip {
-    display: inline-flex;
-    max-width: min(36vw, 27rem);
-    min-height: 2.15rem;
-    align-items: center;
-    overflow: hidden;
-    border: 1px solid var(--ds-line);
-    border-radius: 999px;
-    padding: 0 0.8rem;
-    background: var(--ds-surface-sunk);
-    font-family: "IBM Plex Mono", ui-monospace, monospace;
-    font-size: 0.72rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 
 .embodied-icon-button {
     display: inline-flex;
@@ -153,45 +48,13 @@
     color: var(--ds-brand);
 }
 
-/* Dataset/episode picker — visually a sibling of the dataset chip; stays
-   .hidden until the backend registry responds (zero-config demo shows none). */
-.embodied-episode-picker {
-    max-width: min(30vw, 22rem);
-    min-height: 2.15rem;
-    border: 1px solid var(--ds-line);
-    border-radius: 999px;
-    padding: 0 0.8rem;
-    background: var(--ds-surface-sunk);
-    color: var(--ds-ink-soft);
-    font-family: "IBM Plex Mono", ui-monospace, monospace;
-    font-size: 0.72rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 
 .embodied-icon-button:hover {
     border-color: var(--ds-line-strong);
     background: var(--ds-brand-tint);
 }
 
-.embodied-helpbar {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    overflow-x: auto;
-    border-bottom: 1px solid var(--ds-line);
-    padding: 0.62rem clamp(1rem, 2.4vw, 2rem);
-    background: var(--ds-surface);
-    font-size: 0.8rem;
-    white-space: nowrap;
-}
 
-.embodied-helpbar-title {
-    color: var(--ds-brand);
-    font-weight: 700;
-}
-
-.embodied-helpbar kbd,
 .embodied-shortcut-panel kbd,
 #save-hint kbd,
 #segment-list kbd,
@@ -206,25 +69,7 @@
     padding: 0.12rem 0.35rem;
 }
 
-.embodied-autosave-indicator {
-    border: 1px solid rgba(31, 122, 107, 0.20);
-    border-radius: 999px;
-    background: rgba(31, 122, 107, 0.08);
-    padding: 0.18rem 0.55rem;
-}
 
-.embodied-main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
-    grid-template-areas:
-        "video palette"
-        "timeline segments"
-        "save segments";
-    gap: 1rem;
-    width: min(100%, 1440px);
-    margin: 0 auto;
-    padding: clamp(1rem, 2.2vw, 1.5rem);
-}
 
 .embodied-card {
     border: 1px solid var(--ds-line);
@@ -982,30 +827,6 @@
 }
 
 @media (max-width: 900px) {
-    .embodied-header-inner {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-
-    .embodied-header-actions {
-        width: 100%;
-        justify-content: space-between;
-    }
-
-    .embodied-dataset-chip {
-        max-width: calc(100vw - 6.5rem);
-    }
-
-    .embodied-main {
-        grid-template-columns: 1fr;
-        grid-template-areas:
-            "video"
-            "palette"
-            "timeline"
-            "segments"
-            "save";
-    }
-
     #segments-section.embodied-segments-card {
         position: static;
         max-height: none;
@@ -1049,28 +870,6 @@
 }
 
 @media (max-width: 640px) {
-    .embodied-brand-lockup {
-        align-items: flex-start;
-    }
-
-    .embodied-back-link span,
-    .embodied-brand-divider,
-    .brand-logo-svg {
-        display: none;
-    }
-
-    .embodied-page-title {
-        font-size: 1.05rem;
-    }
-
-    .embodied-task-line {
-        display: none;
-    }
-
-    .embodied-main {
-        padding: 0.85rem;
-    }
-
     #video {
         height: min(44vh, 20rem) !important;
     }
@@ -1425,34 +1224,6 @@ button {
     to   { opacity: 1; }
 }
 
-/* Item C: gentle "breathing" pulse on the brand logo glow gradient.
-   Animates each <stop> independently so the gradient retains its shape
-   while the overall radiance oscillates. ~5s loop, ease-in-out.
-   prefers-reduced-motion users see the static resting state. */
-.brand-logo-svg .brand-logo-glow-stop--inner {
-    animation: brand-logo-glow-breathe-inner 5.2s ease-in-out infinite;
-}
-
-.brand-logo-svg .brand-logo-glow-stop--outer {
-    animation: brand-logo-glow-breathe-outer 5.2s ease-in-out infinite;
-}
-
-@keyframes brand-logo-glow-breathe-inner {
-    0%, 100% { stop-opacity: 0.18; }
-    50%      { stop-opacity: 0.30; }
-}
-
-@keyframes brand-logo-glow-breathe-outer {
-    0%, 100% { stop-opacity: 0.04; }
-    50%      { stop-opacity: 0.10; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .brand-logo-svg .brand-logo-glow-stop--inner,
-    .brand-logo-svg .brand-logo-glow-stop--outer {
-        animation: none;
-    }
-}
 
 /* === Save-success pulse on the dirty badge ===
  * When .dirty-badge-saved is applied, override the inline Tailwind amber
