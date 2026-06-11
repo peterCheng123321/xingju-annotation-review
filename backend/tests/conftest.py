@@ -5,7 +5,6 @@ via DROP/CREATE SCHEMA + replay of schema.sql (cheap on a local container).
 """
 from __future__ import annotations
 
-import os
 import pathlib
 import sys
 import uuid

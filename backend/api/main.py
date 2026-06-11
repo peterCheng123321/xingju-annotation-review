@@ -16,7 +16,6 @@ from .embodied.routes import router as embodied_router
 
 
 logger = logging.getLogger(__name__)
-_db_startup_error: str | None = None
 
 _DEFAULT_CORS_ORIGINS = [
     "http://127.0.0.1:8000",
@@ -37,13 +36,11 @@ CORS_ORIGINS = _cors_origins()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _db_startup_error
     try:
         await open_pool(timeout=2.0)
-        _db_startup_error = None
     except Exception as exc:  # healthz must stay reachable when Postgres is down.
-        _db_startup_error = str(exc).split("\n", 1)[0]
-        logger.warning("Postgres pool unavailable at startup: %s", _db_startup_error)
+        detail = str(exc).split("\n", 1)[0]
+        logger.warning("Postgres pool unavailable at startup: %s", detail)
         await close_pool()
 
     try:
@@ -106,10 +103,7 @@ async def _db_health_detail() -> str | None:
 
 @app.get("/healthz")
 async def healthz() -> dict[str, str]:
-    global _db_startup_error
     db_error = await _db_health_detail()
     if db_error:
-        _db_startup_error = db_error
         return {"status": "ok", "db": "unavailable", "detail": db_error}
-    _db_startup_error = None
     return {"status": "ok", "db": "connected"}
