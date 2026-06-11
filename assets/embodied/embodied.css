@@ -79,18 +79,14 @@
 }
 
 #video-section.embodied-video-card {
-    grid-area: video;
     padding: clamp(0.85rem, 1.7vw, 1.15rem);
 }
 
 #palette-section.embodied-palette-card {
-    grid-area: palette;
-    align-self: start;
     padding: 1rem;
 }
 
 #timeline-section.embodied-timeline-card {
-    grid-area: timeline;
     padding: 1rem;
 }
 
@@ -204,14 +200,10 @@
     padding: 0.25rem 0.45rem;
 }
 
+/* Scrolling is owned by the inspector rail (.console-inspector) — the old
+   page's sticky/max-height scroll context here would double-scroll inside it. */
 #segments-section.embodied-segments-card {
-    grid-area: segments;
-    align-self: start;
-    max-height: calc(100vh - 9rem);
-    overflow: auto;
     padding: 1rem;
-    position: sticky;
-    top: 5.4rem;
 }
 
 .embodied-workflow-panel {
@@ -281,7 +273,6 @@
 }
 
 .embodied-savebar {
-    grid-area: save;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -1208,8 +1199,8 @@ button {
     #video-section.embodied-card    { animation-delay: 0ms;   }
     #palette-section.embodied-card  { animation-delay: 80ms;  }
     #timeline-section.embodied-card { animation-delay: 160ms; }
-    /* #segments-section is position: sticky — translateY breaks sticky,
-       so use opacity-only fade for that card. */
+    /* opacity-only fade for the segments card (historically sticky; kept to
+       avoid a layout-jump on load inside the inspector rail) */
     #segments-section.embodied-card {
         animation: card-fade-in 250ms ease-out both;
         animation-delay: 240ms;

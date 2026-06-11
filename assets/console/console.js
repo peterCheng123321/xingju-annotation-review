@@ -81,9 +81,9 @@ export function initCmdk(commands) {
 export function renderTree(container, groups, filter = '') {
     container.textContent = '';
     for (const g of groups) {
-        const head = el('button', 'console-node');
-        head.type = 'button';
-        head.setAttribute('aria-expanded', 'true');   // groups are always expanded today
+        // Group heads are labels, not controls: groups are always expanded, so
+        // a button (or aria-expanded) would promise a collapse that doesn't exist.
+        const head = el('div', 'console-node console-node-head');
         head.append(el('span', '', `▾ ${g.label}`), el('span', 'console-node-meta', g.meta || ''));
         container.appendChild(head);
         const kids = el('div', 'console-node-group');

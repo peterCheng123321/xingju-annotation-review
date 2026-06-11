@@ -97,6 +97,7 @@
 .console-node:hover { background: var(--ds-brand-tint); color: var(--ds-ink); }
 .console-node[aria-current="true"] { background: #24303c; color: var(--ds-ink); }
 .console-node .console-node-meta { margin-left: auto; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 13px; color: var(--ds-ink-faint); }
+.console-node-head { cursor: default; }   /* group label, not a control */
 .console-node-group { padding-left: 14px; }
 .console-node-annotated { color: #7ec98f; }
 
