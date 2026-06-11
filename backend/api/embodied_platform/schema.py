@@ -1,6 +1,8 @@
 """Strict Pydantic schemas for the embodied-only platform API."""
 from __future__ import annotations
 
+import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -23,6 +25,13 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# C0/C1 control characters are never legitimate in these string fields; remove
+# them so NUL / ANSI-escape payloads cannot persist verbatim. Tab (\x09),
+# newline (\x0a), and carriage return (\x0d) are deliberately excluded so normal
+# whitespace survives (and is then handled by the trailing .strip()).
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x80-\x9f]")
+
+
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -30,7 +39,7 @@ class StrictModel(BaseModel):
     @classmethod
     def _strip_strings(cls, value):
         if isinstance(value, str):
-            return value.strip()
+            return _CONTROL_CHARS.sub("", value).strip()
         return value
 
 
@@ -40,6 +49,15 @@ class DatasetCreate(StrictModel):
     robot_type: str = Field(min_length=1, max_length=80)
     storage_uri: str = Field(min_length=1, max_length=500)
     description: str | None = Field(default=None, max_length=500)
+
+    # NFC-normalize the dedup keys (name + storage_uri) after stripping so that
+    # canonically-equivalent spellings (NFC vs NFD "café") collapse to one byte
+    # form. Dataset inherits this, so persisted values are canonical too, and the
+    # exact-byte dedup in routes.create_dataset rejects the duplicate (-> 409).
+    @field_validator("name", "storage_uri", mode="after")
+    @classmethod
+    def _normalize_nfc(cls, value: str) -> str:
+        return unicodedata.normalize("NFC", value)
 
 
 class Dataset(DatasetCreate):
@@ -138,6 +156,12 @@ class ModelVersionCreate(StrictModel):
         # Bound key count so one write cannot balloon the shared state.json.
         if len(value) > 100:
             raise ValueError("metrics may not exceed 100 keys")
+        # Bound key length too: the count cap alone leaves keys unbounded, so a
+        # single write could persist ~100 MB of key bytes. With float values
+        # (already length-bounded) this caps the metrics payload to a few KB.
+        for key in value:
+            if len(key) > 128:
+                raise ValueError("metric key may not exceed 128 characters")
         return value
 
 

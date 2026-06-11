@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from api.embodied_platform.qc import agreement, score_task, temporal_iou
+from api.embodied_platform.qc import agreement, dataset_qc, score_task, temporal_iou
 
 
 def _task(*labels: tuple[int, int, str]) -> dict:
@@ -127,3 +127,80 @@ def test_score_task_empty_labels_is_zero_coverage():
     score = score_task(_task(), 100)
     assert score["coverage"] == 0.0
     assert score["label_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Blue-team regression guard — F3 (white-team adjudication 2026-06-08).
+# ---------------------------------------------------------------------------
+
+_THRESHOLDS = {"iou_threshold": 0.7, "coverage_threshold": 0.9}
+
+
+def _segment_task(task_id: str, assignee: str) -> dict:
+    # A fully-covering, single-skill segment over a 100-frame episode. Two of
+    # these agree perfectly (IoU 1.0), so the ONLY thing standing between this
+    # data and a passing gate is whether agreement requires distinct annotators.
+    return {
+        "id": task_id,
+        "dataset_id": "ds-f3",
+        "episode_id": "ep-f3",
+        "task_type": "trajectory_segment",
+        "assignee": assignee,
+        "labels": [{"start_frame": 0, "end_frame": 100, "skill_id": "grasp"}],
+    }
+
+
+def _state_with_segment_tasks(tasks: list[dict]) -> dict:
+    return {
+        "datasets": [{"id": "ds-f3", "name": "f3-ds"}],
+        "episodes": [{"id": "ep-f3", "dataset_id": "ds-f3", "episode_id": "ep-f3", "frame_count": 100}],
+        "annotation_tasks": tasks,
+    }
+
+
+def test_single_annotator_double_submit_does_not_pass_agreement_gate():
+    """F3: inter-annotator agreement must count DISTINCT assignees. One annotator
+    double-submitting two perfectly-overlapping (IoU 1.0) segment tasks for the
+    same episode must NOT self-satisfy the agreement bar that gates trained-ready.
+
+    Both tasks have full coverage, so coverage clears its bar — proving the failure
+    is SPECIFICALLY the agreement gate, not coverage. With < 2 distinct annotators
+    no cross-assignee agreement is computed (agreement stays None) and the gate
+    fails closed. A buggy impl that paired same-annotator tasks would compute 1.0
+    here and wrongly pass."""
+    state = _state_with_segment_tasks(
+        [
+            _segment_task("task-1", "annotator-a"),
+            _segment_task("task-2", "annotator-a"),  # SAME annotator, second submit.
+        ]
+    )
+
+    report = dataset_qc(state, "ds-f3", _THRESHOLDS)
+
+    assert report["passed"] is False
+    row = report["episodes"][0]
+    # Coverage is fine — so the only thing failing is the agreement gate.
+    assert row["coverage"] >= _THRESHOLDS["coverage_threshold"]
+    # No cross-assignee agreement was computed: it must stay None (not vacuously 1.0).
+    assert row["agreement"] is None
+    assert row["passed"] is False
+
+
+def test_two_distinct_annotators_with_matching_labels_pass_the_gate():
+    """F3 (positive side): the gate is not over-tightened. Two DISTINCT annotators
+    submitting the same perfectly-overlapping labels DO clear the agreement bar and
+    the episode passes — so the distinct-assignee rule blocks only self-agreement,
+    not legitimate cross-annotator agreement."""
+    state = _state_with_segment_tasks(
+        [
+            _segment_task("task-1", "annotator-a"),
+            _segment_task("task-2", "annotator-b"),  # DIFFERENT annotator.
+        ]
+    )
+
+    report = dataset_qc(state, "ds-f3", _THRESHOLDS)
+
+    assert report["passed"] is True
+    row = report["episodes"][0]
+    assert row["agreement"] == pytest.approx(1.0)
+    assert row["passed"] is True

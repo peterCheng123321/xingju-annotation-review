@@ -124,6 +124,11 @@ for (const [status, token] of [['running', 'info'], ['succeeded', 'ok'], ['revie
 for (const cls of ['.rail-item', '.topbar', '.ui-table', '.table-card', '.metric', '.rowmenu', '.modal', '.toast', '.bulkbar', '.pager']) {
   assert.match(css, new RegExp(cls.replace(/[.-]/g, '\\$&')), `console primitive ${cls} should be styled`);
 }
+assert.match(css, /\.body\.rail-expanded\{grid-template-columns:176px 1fr\}/, 'expanded sidebar should be compact enough to avoid wide dead space');
+assert.match(css, /\.body\.rail-expanded \.rail-item\{[^}]*height:33px/, 'expanded sidebar rows should use a tighter vertical rhythm');
+assert.match(css, /\.body\.rail-expanded \.rail \.grp-div::after\{/, 'expanded sidebar group labels should use compact inline separators');
+assert.match(css, /\.rail\{[^}]*align-self:start;[^}]*border-bottom:1px solid var\(--line\)/, 'sidebar panel should shrink to its navigation content instead of painting a tall blank column');
+assert.doesNotMatch(css, /grid-template-columns:212px 1fr/, 'expanded sidebar should not revert to the old wide rail');
 // Button hierarchy actually used by the emerald shell (.btn / .btn.primary / .btn.danger).
 assert.match(css, /\.btn\.primary\{/, 'primary button variant should be styled');
 assert.match(css, /\.btn\.danger\{/, 'danger button variant should be styled');
@@ -225,6 +230,22 @@ assert.match(
 );
 assert.doesNotMatch(js, /using local fallback/, 'live-read mode should not create volatile local rows for rejected writes');
 
+// Global search should be a real command palette, not a focus-time demo toast.
+assert.match(html, /id="globalsearch"[^>]*role="combobox"[^>]*aria-controls="search-panel"/, 'global search input should expose combobox semantics');
+assert.match(html, /id="search-panel"[^>]*role="listbox"/, 'global search result panel should exist in the shell');
+assert.match(css, /\.search-panel\{/, 'global search panel should be styled');
+assert.match(css, /\.search-result\.active\{/, 'global search keyboard focus state should be styled');
+assert.match(css, /\.search-mark\{/, 'global search hit highlights should be styled');
+assert.match(js, /function buildGlobalSearchIndex/, 'global search should build an index from modules and records');
+assert.match(js, /function renderGlobalSearch/, 'global search should render ranked results');
+assert.match(js, /function selectGlobalSearchResult/, 'global search results should perform navigation/filter actions');
+assert.match(js, /function searchRecordFilterValue/, 'global search should filter tables by raw record identifiers, not display titles');
+assert.match(js, /r\.id \|\| ''[\s\S]*r\.name[\s\S]*r\.storage_uri/, 'data table filtering should include dataset ids for episode/import search handoff');
+assert.match(js, /aria-activedescendant/, 'global search should manage active descendant for keyboard users');
+assert.match(js, /ArrowDown[\s\S]*ArrowUp[\s\S]*Enter/, 'global search should support arrow navigation and Enter selection');
+assert.match(js, /setupGlobalSearch\(\)/, 'global search should be initialized from bindShell');
+assert.doesNotMatch(js, /命令面板 ⌘K（演示）/, 'global search must not be a demo-only toast');
+
 // Accessibility + responsive.
 assert.match(js, /ArrowRight/, 'tablist navigation should support keyboard arrow movement');
 assert.match(js, /aria-current/, 'active module navigation should expose accessible current state');
@@ -247,9 +268,29 @@ assert.match(js, /sessionStorage\.setItem\('embodied\.signature'/, 'login should
 assert.match(js, /sessionStorage\.removeItem\('embodied\.signature'/, 'logout should clear the stored signature');
 assert.match(js, /submitLogin/, 'login submit handler should be wired');
 assert.match(js, /renderPrincipal/, 'header should reflect the signed-in principal');
-// Login deadlock fix: write-form locking must NOT disable the login inputs.
-assert.match(js, /\.module-panel input, \.module-panel select/, 'write-form locking must be scoped to module panels so login stays usable');
+// Login deadlock fix: write-form locking must NOT disable the login inputs — it
+// is scoped to the real module containers ('.module'); see the F10 guard below
+// (the prior '.module-panel' selector was dead after the containers were renamed).
+assert.match(js, /\.module input, \.module select/, 'write-form locking must be scoped to module panels so login stays usable');
 assert.doesNotMatch(js, /querySelectorAll\('input, select'\)/, 'form-locking must not blanket-disable every input/select');
+
+// Annotation task queue should be a production worklist, not a sparse demo list.
+assert.match(html, /id="q-summary"/, 'annotation queue should include a live summary footer');
+assert.match(css, /\.q-summary\{/, 'annotation queue summary should be styled');
+assert.match(css, /\.q-status\{/, 'annotation queue item status pills should be styled');
+assert.match(css, /\.q-progress\{/, 'annotation queue items should include progress bars');
+assert.match(css, /\.queue\{[^}]*align-self:start;[^}]*border-bottom:1px solid var\(--line\)/, 'annotation queue should shrink to content height instead of painting a blank full-height pane');
+assert.match(css, /\.q-list\{[^}]*max-height:min\(520px,calc\(100vh - 260px\)\)/, 'annotation queue list should scroll when long but avoid dead vertical space when short');
+assert.match(css, /\.q-filter button span\{/, 'annotation queue filters should show counts');
+assert.match(anno, /function renderQueueChrome/, 'annotation queue should render filter counts and summary metadata');
+assert.match(anno, /queueProgress\(q\)/, 'annotation queue cards should compute visible progress');
+assert.match(anno, /class="q-status \$\{cls\}"/, 'annotation queue cards should render semantic status pills');
+assert.match(html, /id="qrestore"/, 'annotation stage should expose a queue restore control outside the collapsible queue');
+assert.match(css, /\.qrestore\{[^}]*display:none/, 'queue restore control should stay hidden while the queue is open');
+assert.match(css, /\.anno\.q-collapsed \.qrestore\{[^}]*display:inline-flex/, 'queue restore control should become visible after the queue is collapsed');
+assert.match(anno, /function setQueueCollapsed\(collapsed\)/, 'queue collapse state should be managed through a single helper');
+assert.match(anno, /setAttribute\('aria-expanded', String\(!collapsed\)\)/, 'queue collapse helper should keep aria-expanded in sync');
+assert.match(anno, /on\('#qrestore', 'click', \(\) => setQueueCollapsed\(false\)\)/, 'queue restore control should reopen the collapsed queue');
 
 // ---------------------------------------------------------------------------
 // §4b  Hardening fixes — episode-identity scoping (item 1), live-write failures
@@ -653,5 +694,44 @@ assert.match(js, /id="learning-dataset"/, 'the learning create modal should add 
 assert.match(js, /const payload = \{ episode_id: episodeId, dataset_id: datasetId, reason, priority \}/, 'enqueue-learning must send dataset_id (exact key) (item 9)');
 assert.match(js, /requireNewLearningIdentity\(episodeId, reason, priority, datasetId\)/, 'the offline learning dedup must consider the dataset (item 9)');
 assert.match(js, /function requireNewLearningIdentity\(episodeId, reason, priority, datasetId\)/, 'requireNewLearningIdentity must accept the dataset in its dedup tuple (item 9)');
+
+// ---------------------------------------------------------------------------
+// Blue-team regression guards — frontend findings (white-team adjudication
+// 2026-06-08). These are static-source assertions (this harness reads the SPA
+// source, not a live browser), pinning the corrected behavior of each fix.
+// ---------------------------------------------------------------------------
+
+// F10: syncWriteControls' form-lock must select the REAL module containers
+// ('.module'); the dead '.module-panel' selector (containers were renamed) never
+// matched, so module inputs were never disabled in live+unsigned/degraded mode.
+// Assert the live selector exists, and that no DEAD '.module-panel' selector
+// survives. ('\b' boundary so the explanatory comment "module-panel form
+// controls" — which has no leading dot — does not satisfy the negative.)
+assert.match(
+  js,
+  /querySelectorAll\('\.module input, \.module select'\)/,
+  'F10: syncWriteControls must lock .module inputs (not the dead .module-panel selector)',
+);
+assert.doesNotMatch(js, /\.module-panel\b/, 'F10: the dead .module-panel selector must be gone');
+
+// F11: aria-controls must be set on ACTIVATION (after ensureModule lazily builds
+// the panel) so the referenced tabpanel exists and never dangles — NOT in
+// buildRail, where 8/11 panels do not yet exist at initial load. Anchor the
+// assertion to the post-ensureModule context so a regression that moves the call
+// back to load-time (where the panel doesn't exist yet) fails this guard.
+assert.match(
+  js,
+  /ensureModule\(id\)[\s\S]{0,400}setAttribute\('aria-controls', 'm-' \+ id\)/,
+  'F11: aria-controls must be set on activation AFTER ensureModule builds the panel (no dangling ARIA ref)',
+);
+
+// F13: a poisoned localStorage demo-state with datasets:[null] must be sanitized
+// in normaliseState (which runs before any renderer), dropping non-object members
+// so renderDataTable never dereferences r.name on null OUTSIDE the try/catch.
+assert.match(
+  js,
+  /\.filter\(\(item\) => item && typeof item === 'object'\)/,
+  'F13: normaliseState must drop non-object collection members (poisoned datasets:[null])',
+);
 
 console.log('Embodied platform audit passed');

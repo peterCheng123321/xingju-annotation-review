@@ -1,9 +1,9 @@
-const CACHE = 'embodied-platform-v23';
+const CACHE = 'embodied-platform-v32';
 const ASSETS = [
   './index.html',
-  './assets/embodied-platform.css?v=23',
-  './assets/embodied-platform.js?v=23',
-  './assets/annotation.js?v=23',
+  './assets/embodied-platform.css?v=32',
+  './assets/embodied-platform.js?v=32',
+  './assets/annotation.js?v=32',
   './assets/manifest.webmanifest',
   './assets/icon.svg',
   './fixtures/demo-state.json',

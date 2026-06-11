@@ -2389,3 +2389,316 @@ def test_patch_settings_partial_merge_still_works_after_null_guard(tmp_path, mon
     # Omitted fields kept their prior value (PATCH semantics).
     assert merged["active_robot_fleet"] == before["active_robot_fleet"]
     assert merged["offline_mode"] == before["offline_mode"]
+
+
+# ---------------------------------------------------------------------------
+# Blue-team regression guards (white-team adjudication 2026-06-08, F1-F12).
+# Each pins the SECURE behavior of a hardening fix so a future change cannot
+# silently re-open the finding. One test per finding; the WHY is in each
+# docstring (Rule 9 — encode intent, not just behavior).
+# ---------------------------------------------------------------------------
+
+
+def test_metric_key_length_is_bounded_422(tmp_path, monkeypatch):
+    """F1: the metrics validator must bound key LENGTH, not just key count. The
+    count cap alone (<=100 keys) leaves a single key unbounded, so one POST /models
+    could persist ~100 MB of key bytes into the SHARED state.json — re-parsed on
+    every later read/write, slowing the platform for ALL principals. A single
+    oversized metric KEY (count == 1, so the count cap cannot fire) must 422 before
+    it is persisted. Guards the key-length cap specifically, distinct from the
+    existing key-COUNT cap test."""
+    client = _client(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/api/embodied-platform/models",
+        headers=_ml_headers(),
+        json={
+            "name": "m",
+            "version": "1",
+            "artifact_uri": "s3://x",
+            # One key (count cap can't fire), 129 chars (> the 128 length cap).
+            "metrics": {"k" * 129: 0.1},
+        },
+    )
+    assert response.status_code == 422, response.status_code
+    # And it must NOT have been persisted: no model row survives the rejection.
+    assert client.get("/api/embodied-platform/models").json() == []
+
+
+def test_learning_queue_dedup_resists_episode_id_alias(tmp_path, monkeypatch):
+    """F2: the learning-queue active-item dedup must key on the RESOLVED canonical
+    episode id, not the raw alias the caller passed. An episode is addressable by
+    BOTH its canonical episode_id and its row id; enqueueing first under the
+    canonical episode_id and then under the row-id alias resolves to the SAME
+    physical episode, so the second enqueue must 409 — not create a second active
+    item for one episode. Without canonicalization the alias slips past the dedup
+    (two active items for one episode)."""
+    client = _client(tmp_path, monkeypatch)
+    dataset = _create_dataset(client)
+    episode = _create_episode(client, dataset["id"], "episode-alias")
+    # The episode is addressable by its canonical episode_id AND its row id.
+    canonical_episode_id = episode["episode_id"]
+    row_id_alias = episode["id"]
+    assert row_id_alias != canonical_episode_id
+
+    base = {"dataset_id": dataset["id"], "reason": "low confidence", "priority": "high"}
+
+    first = client.post(
+        "/api/embodied-platform/learning-queue",
+        headers=_annotator_headers(),
+        json={**base, "episode_id": canonical_episode_id},
+    )
+    assert first.status_code == 200, first.text
+
+    # Same physical episode, addressed by the ROW-ID ALIAS instead — must 409.
+    aliased = client.post(
+        "/api/embodied-platform/learning-queue",
+        headers=_annotator_headers(),
+        json={**base, "episode_id": row_id_alias},
+    )
+    assert aliased.status_code == 409, aliased.text
+    # Exactly one active item exists for the episode — the alias did not duplicate.
+    items = client.get("/api/embodied-platform/learning-queue").json()
+    assert len(items) == 1
+
+
+def test_unwritable_lock_path_still_serves_reads_200(tmp_path, monkeypatch):
+    """F5: a read-only / unwritable data root must NOT 500 every endpoint. The
+    file lock is opened in append-create mode on the read path; if the lock file
+    cannot be created, a SHARED read must degrade to a best-effort unlocked read
+    (the in-process RLock still serializes readers) so unauthenticated GETs keep
+    working on an ops misconfig — instead of every endpoint 500ing.
+
+    We make the lock UNCREATABLE deterministically (and without chmod, which is a
+    no-op under root) by pre-creating ``state.json.lock`` as a DIRECTORY: opening
+    it in append mode raises IsADirectoryError (an OSError), exercising the
+    read-resilience branch. The seeded dataset must still come back, proving a real
+    read happened (not just the empty-state fallback)."""
+    import json as _json
+
+    from api.embodied_platform.repository import COLLECTIONS
+
+    root = Path(tmp_path)
+    state = {name: [] for name in COLLECTIONS}
+    state["system_settings"] = {}
+    state["datasets"] = [
+        {
+            "id": "ds-readonly",
+            "name": "readonly-ds",
+            "modality": "vision_language_action",
+            "robot_type": "so100",
+            "storage_uri": "file:///datasets/readonly",
+            "description": None,
+            "episode_count": 0,
+            "created_at": "2026-05-30T00:00:00+00:00",
+            "trained_ready": False,
+        }
+    ]
+    # Direct write (a client write is blocked) so the lock dir can't interfere yet.
+    (root / "state.json").write_text(_json.dumps(state))
+    # Make the lock path UNCREATABLE: a directory cannot be opened in append mode.
+    (root / "state.json.lock").mkdir()
+
+    monkeypatch.setenv("XINGJU_EMBODIED_PLATFORM_DATA_ROOT", str(root))
+    monkeypatch.setenv("XINGJU_EMBODIED_PLATFORM_AUTH_SECRET", "pytest-embodied-platform-secret")
+    from api.embodied_platform.routes import router
+
+    app = FastAPI()
+    app.include_router(router)
+    read_client = TestClient(app, raise_server_exceptions=False)
+
+    response = read_client.get("/api/embodied-platform/datasets")
+    assert response.status_code == 200, response.text
+    # A genuine read of the seeded state, not the empty-state degrade.
+    assert [d["id"] for d in response.json()] == ["ds-readonly"]
+
+
+def test_dataset_dedup_normalizes_nfc_so_nfd_name_collides(tmp_path, monkeypatch):
+    """F6: dataset dedup must NFC-normalize before the exact-byte compare so a
+    visually-identical NFD spelling cannot coexist as a second row. 'caf\\u00e9'
+    (NFC, one precomposed e-acute) and 'cafe\\u0301' (NFD, e + combining accent)
+    render identically but are different byte strings; without normalization both
+    persist (duplicate visible rows). With it, the second create collides on NAME
+    -> 409.
+
+    Isolation: the second create uses a DIFFERENT storage_uri, so the ONLY thing
+    that can trigger the 409 is the normalized name. If the NFC fix were reverted,
+    neither dedup field would match and the create would 200 — failing this test."""
+    client = _client(tmp_path, monkeypatch)
+
+    nfc_name = "café-pick"          # precomposed e-acute
+    nfd_name = "café-pick"         # 'e' + combining acute accent
+    assert nfc_name != nfd_name           # different bytes, identical glyphs
+
+    first = client.post(
+        "/api/embodied-platform/datasets",
+        headers=_admin_headers(),
+        json={
+            "name": nfc_name,
+            "modality": "vision_language_action",
+            "robot_type": "so100",
+            "storage_uri": "file:///datasets/nfc-one",
+            "description": None,
+        },
+    )
+    assert first.status_code == 200, first.text
+
+    second = client.post(
+        "/api/embodied-platform/datasets",
+        headers=_admin_headers(),
+        json={
+            "name": nfd_name,
+            "modality": "vision_language_action",
+            "robot_type": "so100",
+            # Deliberately distinct storage_uri so only the NAME can collide.
+            "storage_uri": "file:///datasets/nfd-two",
+            "description": None,
+        },
+    )
+    assert second.status_code == 409, second.text
+    assert "already exists" in second.json()["detail"]
+    # Exactly one dataset persisted — the NFD spelling did not create a twin.
+    assert len(client.get("/api/embodied-platform/datasets").json()) == 1
+
+
+def test_control_chars_are_stripped_from_string_fields(tmp_path, monkeypatch):
+    """F7: C0/C1 control characters (NUL, ANSI escape, etc.) must be stripped from
+    stripped string fields, never persisted verbatim — a NUL or terminal-escape
+    payload in a stored name corrupts logs/terminals and downstream consumers. We
+    embed a NUL and an ESC in the dataset name; the persisted+returned value must
+    contain NO codepoint in the C0 (U+0000-U+001F) or C1 (U+0080-U+009F) ranges.
+
+    We assert a control-char PREDICATE, not a fixed cleaned string: stripping ESC
+    leaves the trailing printable '[31m' of an ANSI sequence, so an equality check
+    on the cleaned text would be brittle and over-specified."""
+    client = _client(tmp_path, monkeypatch)
+
+    dirty_name = "ware\x00house\x1b[31m-pick"
+    response = client.post(
+        "/api/embodied-platform/datasets",
+        headers=_admin_headers(),
+        json={
+            "name": dirty_name,
+            "modality": "vision_language_action",
+            "robot_type": "so100",
+            "storage_uri": "file:///datasets/ctrl",
+            "description": None,
+        },
+    )
+    assert response.status_code == 200, response.text
+    stored = response.json()["name"]
+
+    assert "\x00" not in stored and "\x1b" not in stored
+    # No C0/C1 control codepoint survives anywhere in the persisted value.
+    assert not any(
+        ("\x00" <= ch <= "\x08")
+        or ch in "\x0b\x0c"
+        or ("\x0e" <= ch <= "\x1f")
+        or ("\x80" <= ch <= "\x9f")
+        for ch in stored
+    ), repr(stored)
+    # Read-back confirms the SANITIZED value is what was persisted, not just echoed.
+    listed = client.get("/api/embodied-platform/datasets").json()
+    assert "\x00" not in listed[0]["name"] and "\x1b" not in listed[0]["name"]
+
+
+def test_system_settings_get_and_patch_survive_corrupt_persisted_blob(tmp_path, monkeypatch):
+    """F8: a schema-violating persisted system_settings blob must NOT 500 the GET
+    AND must NOT 500 the PATCH (PATCH validated the stored blob before it could
+    self-heal, leaving it unrepairable via the API). Repair-on-read falls back to
+    valid SystemSettings defaults: GET returns a valid 200, and a PATCH overwrites
+    the corrupt blob and 200s — restoring API repairability."""
+    def _corrupt(state):
+        # retention_days far outside [1, 3650]; offline_mode a string, not a bool.
+        state["system_settings"] = {"retention_days": 999999, "offline_mode": "nope"}
+
+    client = _corrupt_state_client(tmp_path, monkeypatch, _corrupt)
+
+    got = client.get("/api/embodied-platform/system/settings")
+    assert got.status_code == 200, got.text
+    # Repaired to defaults rather than echoing the out-of-range corrupt value.
+    assert got.json()["retention_days"] == 30
+
+    patched = client.patch(
+        "/api/embodied-platform/system/settings",
+        headers=_admin_headers(),
+        json={"retention_days": 60},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["retention_days"] == 60
+
+
+def test_id_less_persisted_row_is_404_not_500_and_excluded_from_list(tmp_path, monkeypatch):
+    """F9: an id-less persisted row (out-of-band corruption) must not 500 the
+    status-PATCH (a raw item['id'] subscript would KeyError) nor the list-GET
+    (response_model rejects the malformed row). The status-PATCH must fall through
+    to a clean 404 (item.get('id') never matches), and the list-GET must drop the
+    malformed row and 200 with the healthy rows — never expose the whole list as a
+    500."""
+    def _corrupt(state):
+        # Two learning-queue rows: one healthy, one missing its 'id'.
+        state["learning_queue"] = [
+            {
+                "id": "learn-ok",
+                "dataset_id": "ds-corrupt",
+                "episode_id": "episode-corrupt",
+                "reason": "ok row",
+                "priority": "normal",
+                "status": "queued",
+                "created_at": "2026-05-30T00:00:00+00:00",
+                "updated_at": "2026-05-30T00:00:00+00:00",
+            },
+            {
+                # No 'id' key at all.
+                "dataset_id": "ds-corrupt",
+                "episode_id": "episode-corrupt",
+                "reason": "id-less row",
+                "priority": "normal",
+                "status": "queued",
+                "created_at": "2026-05-30T00:00:00+00:00",
+                "updated_at": "2026-05-30T00:00:00+00:00",
+            },
+        ]
+
+    client = _corrupt_state_client(tmp_path, monkeypatch, _corrupt)
+
+    # PATCH targeting a non-existent id must be a clean 404, never a KeyError 500.
+    patched = client.patch(
+        "/api/embodied-platform/learning-queue/no-such-id/status",
+        headers=_ml_headers(),
+        json={"status": "running"},
+    )
+    assert patched.status_code == 404, patched.text
+
+    # The list drops the malformed (id-less) row and 200s with the healthy one.
+    listed = client.get("/api/embodied-platform/learning-queue")
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()] == ["learn-ok"]
+
+
+def test_unsupported_import_format_fails_job_without_materializing(tmp_path, monkeypatch):
+    """F12: the import `format` field is NOT a silent no-op. Only 'lerobot' has a
+    real parser; a non-lerobot format (rosbag/jsonl/...) must FAIL the job with a
+    clear message instead of being misparsed as LeRobot. The format check precedes
+    the parse, so the side-effect assertion is what encodes the finding: NO dataset
+    and NO episodes may be materialized for the rejected format."""
+    client = _client(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/api/embodied-platform/imports",
+        headers=_admin_headers(),
+        json={
+            # A real LeRobot root, but advertised under a non-lerobot format.
+            "source_uri": LEROBOT_FIXTURE.as_uri(),
+            "dataset_name": "rosbag-attempt",
+            "format": "rosbag",
+        },
+    )
+    assert response.status_code == 200, response.text
+    job = response.json()
+    assert job["status"] == "failed", job
+    assert "rosbag" in (job["message"] or "")
+
+    # The fixture was NOT parsed as LeRobot: no dataset, no episodes materialized.
+    assert client.get("/api/embodied-platform/datasets").json() == []
+    assert client.get("/api/embodied-platform/episodes").json() == []

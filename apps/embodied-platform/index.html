@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap">
-<link rel="stylesheet" href="assets/embodied-platform.css?v=23">
+<link rel="stylesheet" href="assets/embodied-platform.css?v=32">
 </head>
 <body>
 <div class="app">
@@ -23,9 +23,10 @@
     <div class="t-grow"></div>
     <label class="search t-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>
-      <input placeholder="搜索数据集、片段、任务、模型…" id="globalsearch" aria-label="全局搜索">
+      <input placeholder="搜索数据集、片段、任务、模型…" id="globalsearch" aria-label="全局搜索" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-panel">
       <kbd>⌘K</kbd>
     </label>
+    <div class="search-panel" id="search-panel" role="listbox" aria-label="全局搜索结果" hidden></div>
     <span class="savechip saved" id="savechip"><span class="d"></span><span id="save-text">已保存 · 刚刚</span></span>
     <span id="api-status" class="status-pill" aria-live="polite">启动中</span>
     <div class="who">
@@ -119,17 +120,19 @@
         <div class="anno" id="anno">
           <!-- queue -->
           <aside class="pane queue">
-            <div class="q-head"><button class="qcol" id="qcol" title="折叠队列"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"></path></svg></button><span class="t">任务队列</span><span class="grow"></span><span class="count" id="q-count">0</span></div>
+            <div class="q-head"><button class="qcol" id="qcol" type="button" title="折叠队列" aria-label="折叠队列" aria-controls="q-list" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"></path></svg></button><span class="t">任务队列</span><span class="grow"></span><span class="count" id="q-count">0</span></div>
             <div class="q-filter">
               <button class="on" data-filter="all">全部</button>
               <button data-filter="review">待复核</button>
               <button data-filter="rework">返工</button>
             </div>
             <div class="q-list" id="q-list"></div>
+            <div class="q-summary" id="q-summary" aria-live="polite"></div>
           </aside>
           <!-- stage -->
           <section class="pane stagewrap" id="stagewrap">
             <div class="stage-top">
+              <button class="qrestore" id="qrestore" type="button" title="展开任务队列" aria-label="展开任务队列" aria-controls="q-list" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"></path></svg>任务队列</button>
               <span class="ep" id="stage-ep">episode-000042</span>
               <span class="res">RGB · 640×480 · 30fps · 240f</span>
               <span class="grow"></span>
@@ -233,7 +236,7 @@
 
 <div class="toast" id="toast"><span class="d"></span><span id="toast-text">已保存</span></div>
 
-<script src="assets/embodied-platform.js?v=23"></script>
-<script src="assets/annotation.js?v=23"></script>
+<script src="assets/embodied-platform.js?v=32"></script>
+<script src="assets/annotation.js?v=32"></script>
 </body>
 </html>

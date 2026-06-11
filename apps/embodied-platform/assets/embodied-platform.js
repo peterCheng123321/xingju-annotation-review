@@ -277,7 +277,7 @@ function syncWriteControls() {
   const formLocked = !state.ready || (state.live && (!currentPrincipal().signature || state.degraded));
   // Scope to module-panel form controls only: the login form must stay usable
   // precisely when writes are locked (live + unsigned) so the operator can sign in.
-  document.querySelectorAll('.module-panel input, .module-panel select').forEach((control) => {
+  document.querySelectorAll('.module input, .module select').forEach((control) => {
     control.disabled = formLocked;
     control.title = formLocked ? (writeBlockReason() || '平台数据仍在加载') : '';
   });
@@ -463,6 +463,9 @@ function emptyClientState() {
 function normaliseState(data) {
   COLLECTIONS.forEach((collection) => {
     if (!Array.isArray(data[collection])) data[collection] = [];
+    // Drop non-object members (e.g. a poisoned `datasets:[null]` from localStorage):
+    // renderers read `r.id` on each row and would otherwise crash outside any try/catch.
+    else data[collection] = data[collection].filter((item) => item && typeof item === 'object');
   });
   data.system_settings ||= {
     retention_days: 30,
@@ -1307,7 +1310,7 @@ function buildRail() {
   const toggle = `<button class="rail-toggle" id="rail-toggle" type="button" aria-label="展开/收起侧栏" aria-expanded="false" title="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"></path></svg></button>`;
   $('#rail').innerHTML = toggle + NAV.map((entry) => entry.div
     ? `<div class="grp-div"><span class="grp-label">${escapeHtml(entry.div)}</span></div>`
-    : `<button class="rail-item" role="tab" data-go="${entry.id}" aria-selected="false" aria-controls="m-${entry.id}">${svg(ICON[entry.id])}${entry.badge ? `<span class="badge" data-badge="${entry.badge}" hidden></span>` : ''}<span class="tip">${escapeHtml(entry.name)}</span></button>`).join('');
+    : `<button class="rail-item" role="tab" data-go="${entry.id}" aria-selected="false">${svg(ICON[entry.id])}${entry.badge ? `<span class="badge" data-badge="${entry.badge}" hidden></span>` : ''}<span class="tip">${escapeHtml(entry.name)}</span></button>`).join('');
   syncRailBadges();
 }
 
@@ -1366,6 +1369,9 @@ function go(id, { updateHash = true } = {}) {
   });
   $$('.module').forEach((m) => m.classList.remove('on'));
   ensureModule(id).classList.add('on');
+  // aria-controls is set on activation (not in buildRail) so the referenced
+  // tabpanel — created lazily by ensureModule above — always exists, never dangles.
+  $(`.rail-item[data-go="${id}"]`)?.setAttribute('aria-controls', 'm-' + id);
   $('#t-h1').textContent = META[id][0];
   $('#t-crumb').innerHTML = id === 'annotation'
     ? 'warehouse-pick-v1 / <span class="mono">episode-000042</span>'
@@ -1701,7 +1707,7 @@ function renderDataTable() {
   let rows = [...(state.data.datasets || [])];
   if (s.filter) {
     const q = s.filter.toLowerCase();
-    rows = rows.filter((r) => `${r.name} ${r.modality} ${r.robot_type} ${r.storage_uri}`.toLowerCase().includes(q));
+    rows = rows.filter((r) => `${r.id || ''} ${r.name} ${r.modality} ${r.robot_type} ${r.storage_uri}`.toLowerCase().includes(q));
   }
   if (s.sortKey) {
     rows.sort((a, b) => {
@@ -2341,6 +2347,385 @@ function renderSystemModule() {
   }
 }
 
+/* ---------------------------- global search ----------------------------- */
+const SEARCH_LIMIT = 9;
+const SEARCH_MODULE_KEYWORDS = {
+  overview: '总览 看板 首页 健康 队列 活动 dashboard',
+  data: '数据 数据集 片段 导入 QC 可训练 多模态 dataset episode import',
+  annotation: '标注 复核 返工 轨迹 分段 语言对齐 annotation review',
+  training: '训练 微调 LoRA QLoRA 蒸馏 超参数 training job',
+  models: '模型 版本 仓库 激活 发布 model registry',
+  simulation: '仿真 虚实转换 Sim2Real Isaac MuJoCo Gazebo simulation',
+  deployment: '部署 边缘 Jetson NUC 灰度 deployment edge',
+  learning: '学习 回流 困难样本 在线微调 联邦 learning queue',
+  monitoring: '监控 指标 状态 告警 性能 monitoring metrics',
+  audit: '审计 日志 操作 追踪 audit log',
+  system: '系统 设置 权限 保留 离线 审批 system settings',
+};
+
+let globalSearchOpen = false;
+let globalSearchActiveIndex = 0;
+let globalSearchResults = [];
+
+function searchText(...parts) {
+  return parts
+    .flat()
+    .filter((part) => part !== undefined && part !== null)
+    .map((part) => String(part))
+    .join(' ')
+    .toLowerCase();
+}
+
+function normalizeSearchQuery(query) {
+  return String(query || '').trim().toLowerCase();
+}
+
+function addSearchItem(items, item) {
+  const tokens = searchText(item.title, item.subtitle, item.meta, item.keywords, item.id, item.kind);
+  items.push({ ...item, tokens, priority: item.priority ?? 20 });
+}
+
+function searchRecordTitle(moduleId, row) {
+  if (moduleId === 'training') return row.name || row.id || '训练任务';
+  if (moduleId === 'models') return `${row.name || row.id || '模型'}${row.version ? ` · ${row.version}` : ''}`;
+  if (moduleId === 'simulation') return row.scenario || row.id || '仿真任务';
+  if (moduleId === 'deployment') return row.target || row.id || '部署任务';
+  if (moduleId === 'learning') return row.episode_id || row.id || '回流样本';
+  if (moduleId === 'audit') return row.action || row.id || '审计事件';
+  return row.name || row.id || META[moduleId]?.[0] || '记录';
+}
+
+function searchRecordSubtitle(moduleId, row) {
+  if (moduleId === 'training') return `${LABELS[row.status] || row.status || '排队中'} · ${row.dataset_id || '未绑定数据集'} · ${row.base_model || ''}`;
+  if (moduleId === 'models') return `${row.active ? '当前激活' : '已登记'} · ${row.artifact_uri || '无产物 URI'}`;
+  if (moduleId === 'simulation') return `${LABELS[row.status] || row.status || '排队中'} · ${row.simulator || '模拟器'} · ${row.model_id || '未绑定模型'}`;
+  if (moduleId === 'deployment') return `${LABELS[row.status] || row.status || '排队中'} · ${row.environment || '环境'} · ${row.model_id || '未绑定模型'}`;
+  if (moduleId === 'learning') return `${LABELS[row.status] || row.status || '排队中'} · ${LABELS[row.priority] || row.priority || '普通'} · ${row.reason || '未填写原因'}`;
+  if (moduleId === 'audit') return `${row.actor || 'system'} · ${row.resource || '资源'} · ${relTime(row.created_at)}`;
+  return '';
+}
+
+function searchRecordFilterValue(moduleId, row) {
+  if (moduleId === 'training') return row.name || row.id || row.dataset_id || '';
+  if (moduleId === 'models') return row.name || row.version || row.id || '';
+  if (moduleId === 'simulation') return row.scenario || row.model_id || row.id || '';
+  if (moduleId === 'deployment') return row.target || row.model_id || row.id || '';
+  if (moduleId === 'learning') return row.episode_id || row.reason || row.id || '';
+  if (moduleId === 'audit') return row.action || row.resource || row.actor || row.id || '';
+  return row.name || row.id || '';
+}
+
+function buildGlobalSearchIndex() {
+  const items = [];
+  MODULE_IDS.forEach((moduleId, index) => {
+    addSearchItem(items, {
+      id: `module:${moduleId}`,
+      kind: '模块',
+      title: META[moduleId][0],
+      subtitle: META[moduleId][1],
+      module: moduleId,
+      keywords: SEARCH_MODULE_KEYWORDS[moduleId],
+      priority: 100 - index,
+    });
+  });
+  if (!state.data) return items;
+
+  (state.data.datasets || []).forEach((dataset) => {
+    const title = dataset.name || dataset.id || '未命名数据集';
+    addSearchItem(items, {
+      id: `dataset:${dataset.id || title}`,
+      kind: '数据集',
+      title,
+      subtitle: `${LABELS[dataset.modality] || dataset.modality || '数据集'} · ${dataset.robot_type || '未知机器人'} · ${dataset.episode_count ?? 0} 片段`,
+      meta: dataset.storage_uri || '',
+      module: 'data',
+      filterCollection: 'datasets',
+      filterValue: title,
+      keywords: `${dataset.id || ''} ${dataset.trained_ready ? '可训练 QC' : ''}`,
+      priority: 82,
+    });
+  });
+
+  (state.data.episodes || []).forEach((episode) => {
+    const title = episode.episode_id || episode.id || '未命名片段';
+    const datasetId = episode.dataset_id || episode.dataset_name || episode.dataset || '';
+    addSearchItem(items, {
+      id: `episode:${episode.id || title}`,
+      kind: '片段',
+      title,
+      subtitle: `${datasetId || '未绑定数据集'} · ${episode.robot_cell || episode.robot_type || '机器人单元'} · ${episode.frame_count ?? 0} 帧`,
+      module: 'data',
+      filterCollection: 'datasets',
+      filterValue: datasetId,
+      keywords: `${episode.id || ''} ${datasetId}`,
+      priority: 78,
+    });
+  });
+
+  (state.data.imports || []).forEach((job) => {
+    const title = job.name || job.id || '导入任务';
+    const datasetId = job.dataset_id || job.dataset_name || '';
+    addSearchItem(items, {
+      id: `import:${job.id || title}`,
+      kind: '导入任务',
+      title,
+      subtitle: `${LABELS[job.status] || job.status || '排队中'} · ${datasetId || '未绑定数据集'}`,
+      meta: job.source_uri || job.storage_uri || '',
+      module: 'data',
+      filterCollection: 'datasets',
+      filterValue: datasetId,
+      keywords: job.id || '',
+      priority: 70,
+    });
+  });
+
+  (state.data.annotation_tasks || []).forEach((task) => {
+    const title = task.episode_id || task.id || '标注任务';
+    addSearchItem(items, {
+      id: `annotation:${task.id || title}`,
+      kind: '标注任务',
+      title,
+      subtitle: `${LABELS[task.status] || task.status || '待处理'} · ${task.assignee || '未分配'} · ${task.dataset_id || '未绑定数据集'}`,
+      module: 'annotation',
+      datasetId: task.dataset_id || '',
+      episodeId: task.episode_id || '',
+      keywords: `${task.id || ''} ${task.task_type || ''}`,
+      priority: 76,
+    });
+  });
+
+  LIST_MODULE_IDS.forEach((moduleId) => {
+    const mod = MODULES[moduleId];
+    (state.data[mod.collection] || []).forEach((row) => {
+      const title = searchRecordTitle(moduleId, row);
+      addSearchItem(items, {
+        id: `${moduleId}:${row.id || title}`,
+        kind: META[moduleId][0],
+        title,
+        subtitle: searchRecordSubtitle(moduleId, row),
+        module: moduleId,
+        filterCollection: mod.collection,
+        filterValue: searchRecordFilterValue(moduleId, row),
+        keywords: mod.searchText ? mod.searchText(row) : '',
+        priority: moduleId === activeModule ? 74 : 66,
+      });
+    });
+  });
+
+  Object.entries(monitoringView(state.data) || {}).forEach(([key, rawValue]) => {
+    addSearchItem(items, {
+      id: `monitoring:${key}`,
+      kind: '监控指标',
+      title: LABELS[key] || key,
+      subtitle: `当前值 · ${rawValue ?? '—'}`,
+      module: 'monitoring',
+      keywords: key,
+      priority: 58,
+    });
+  });
+
+  const settings = state.data.system_settings || {};
+  [
+    ['retention_days', '保留天数', `${settings.retention_days ?? 30} 天`],
+    ['active_robot_fleet', '机器人集群', settings.active_robot_fleet || '未设置'],
+    ['offline_mode', '离线兜底模式', settings.offline_mode === false ? '关闭' : '开启'],
+    ['approval_required_for_edge', '边缘部署审批', settings.approval_required_for_edge === false ? '无需审批' : '需要审批'],
+  ].forEach(([key, title, valueText]) => {
+    addSearchItem(items, {
+      id: `system:${key}`,
+      kind: '系统设置',
+      title,
+      subtitle: valueText,
+      module: 'system',
+      keywords: key,
+      priority: 54,
+    });
+  });
+
+  return items;
+}
+
+function scoreGlobalSearchResult(item, query) {
+  if (!query) return item.priority;
+  const title = searchText(item.title);
+  if (title === query) return 240 + item.priority;
+  if (title.startsWith(query)) return 190 + item.priority;
+  if (item.tokens.includes(query)) return 110 + item.priority;
+  const terms = query.split(/\s+/).filter(Boolean);
+  if (terms.length && terms.every((term) => item.tokens.includes(term))) return 85 + item.priority;
+  return 0;
+}
+
+function rankedGlobalSearchResults(query) {
+  const normalized = normalizeSearchQuery(query);
+  return buildGlobalSearchIndex()
+    .map((item) => ({ ...item, score: scoreGlobalSearchResult(item, normalized) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => (b.score - a.score) || (b.priority - a.priority) || a.title.localeCompare(b.title, 'zh-CN'))
+    .slice(0, SEARCH_LIMIT);
+}
+
+function highlightSearchHit(text, query) {
+  const raw = String(text ?? '');
+  const normalized = normalizeSearchQuery(query);
+  const needle = normalized.split(/\s+/).find((part) => part && raw.toLowerCase().includes(part)) || normalized;
+  if (!needle) return escapeHtml(raw);
+  const index = raw.toLowerCase().indexOf(needle);
+  if (index < 0) return escapeHtml(raw);
+  return `${escapeHtml(raw.slice(0, index))}<mark class="search-mark">${escapeHtml(raw.slice(index, index + needle.length))}</mark>${escapeHtml(raw.slice(index + needle.length))}`;
+}
+
+function positionGlobalSearchPanel() {
+  const panel = $('#search-panel');
+  const input = $('#globalsearch');
+  const anchor = input?.closest('.t-search') || input;
+  if (!panel || !anchor) return;
+  const rect = anchor.getBoundingClientRect();
+  const width = Math.min(Math.max(rect.width, 420), window.innerWidth - 24);
+  const left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - width - 12));
+  panel.style.width = `${width}px`;
+  panel.style.left = `${left}px`;
+  panel.style.top = `${Math.min(rect.bottom + 8, window.innerHeight - 80)}px`;
+}
+
+function setGlobalSearchActive(index) {
+  if (!globalSearchResults.length) {
+    globalSearchActiveIndex = 0;
+    $('#globalsearch')?.removeAttribute('aria-activedescendant');
+    return;
+  }
+  globalSearchActiveIndex = (index + globalSearchResults.length) % globalSearchResults.length;
+  $$('#search-panel .search-result').forEach((button, buttonIndex) => {
+    const active = buttonIndex === globalSearchActiveIndex;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+    if (active) {
+      $('#globalsearch')?.setAttribute('aria-activedescendant', button.id);
+      button.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+function renderGlobalSearch(query = '') {
+  const panel = $('#search-panel');
+  const input = $('#globalsearch');
+  if (!panel || !input) return;
+  globalSearchResults = rankedGlobalSearchResults(query);
+  const normalized = normalizeSearchQuery(query);
+  const hint = normalized
+    ? `<span>${globalSearchResults.length ? `找到 ${globalSearchResults.length} 个结果` : '没有匹配结果'}</span>`
+    : '<span>输入关键词，或直接选择常用模块</span>';
+  if (!globalSearchResults.length) {
+    panel.innerHTML = `<div class="search-panel__hint">${hint}<span><kbd>Esc</kbd> 关闭</span></div><div class="search-empty">未找到匹配结果</div>`;
+    input.removeAttribute('aria-activedescendant');
+    return;
+  }
+  panel.innerHTML = `<div class="search-panel__hint">${hint}<span><kbd>↑</kbd><kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 跳转</span></div>`
+    + globalSearchResults.map((item, index) => `
+      <button type="button" class="search-result${index === globalSearchActiveIndex ? ' active' : ''}" id="search-result-${index}" role="option" aria-selected="${index === globalSearchActiveIndex}" data-search-index="${index}">
+        <span class="search-result__title">${highlightSearchHit(item.title, query)}</span>
+        <span class="search-result__kind">${escapeHtml(item.kind)}</span>
+        <span class="search-result__meta">${highlightSearchHit(item.subtitle || item.meta || META[item.module]?.[1] || '', query)}</span>
+      </button>`).join('');
+  setGlobalSearchActive(Math.min(globalSearchActiveIndex, globalSearchResults.length - 1));
+}
+
+function openGlobalSearch() {
+  const panel = $('#search-panel');
+  const input = $('#globalsearch');
+  if (!panel || !input) return;
+  globalSearchOpen = true;
+  panel.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  positionGlobalSearchPanel();
+  renderGlobalSearch(input.value);
+}
+
+function closeGlobalSearch({ clear = false } = {}) {
+  const panel = $('#search-panel');
+  const input = $('#globalsearch');
+  globalSearchOpen = false;
+  if (panel) panel.hidden = true;
+  if (input) {
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    if (clear) input.value = '';
+  }
+  globalSearchActiveIndex = 0;
+  globalSearchResults = [];
+}
+
+function syncSearchTargetFilter(result) {
+  if (!result?.filterCollection) return;
+  const filterValue = result.filterValue || result.title || '';
+  ts(result.filterCollection).filter = filterValue;
+  const inputId = result.module === 'data' ? 'data-filter' : `${result.module}-filter`;
+  const filterInput = $('#' + inputId);
+  if (filterInput) filterInput.value = filterValue;
+}
+
+function applyAnnotationSearchTarget(result) {
+  if (result?.module !== 'annotation') return;
+  const datasetInput = $('#annotation-dataset');
+  const episodeInput = $('#annotation-episode');
+  if (datasetInput && result.datasetId) datasetInput.value = result.datasetId;
+  if (episodeInput && result.episodeId) episodeInput.value = result.episodeId;
+  if (window.annoSync) window.annoSync();
+}
+
+function selectGlobalSearchResult(resultOrIndex = globalSearchActiveIndex) {
+  const result = typeof resultOrIndex === 'number' ? globalSearchResults[resultOrIndex] : resultOrIndex;
+  if (!result) return;
+  closeRowMenu();
+  syncSearchTargetFilter(result);
+  closeGlobalSearch({ clear: true });
+  go(result.module || 'overview');
+  syncSearchTargetFilter(result);
+  applyAnnotationSearchTarget(result);
+  window.toast(`已跳转：${META[result.module]?.[0] || '模块'} · ${result.title}`);
+}
+
+function setupGlobalSearch() {
+  const input = $('#globalsearch');
+  const panel = $('#search-panel');
+  if (!input || !panel) return;
+  input.addEventListener('focus', openGlobalSearch);
+  input.addEventListener('input', () => {
+    globalSearchActiveIndex = 0;
+    openGlobalSearch();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!globalSearchOpen) openGlobalSearch();
+      setGlobalSearchActive(globalSearchActiveIndex + 1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!globalSearchOpen) openGlobalSearch();
+      setGlobalSearchActive(globalSearchActiveIndex - 1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      selectGlobalSearchResult(globalSearchActiveIndex);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeGlobalSearch({ clear: Boolean(input.value) });
+    }
+  });
+  panel.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-search-index]');
+    if (!button) return;
+    selectGlobalSearchResult(Number(button.dataset.searchIndex));
+  });
+  document.addEventListener('click', (e) => {
+    if (!globalSearchOpen) return;
+    if (e.target.closest('.t-search') || e.target.closest('#search-panel')) return;
+    closeGlobalSearch();
+  });
+  window.addEventListener('resize', () => { if (globalSearchOpen) positionGlobalSearchPanel(); });
+  window.addEventListener('scroll', () => { if (globalSearchOpen) positionGlobalSearchPanel(); }, true);
+}
+
 /* ---------------------- render dispatch (the seam) ----------------------- */
 function renderActive() {
   if (!state.data) return;
@@ -2385,6 +2770,7 @@ function renderAll() {
   renderActive();
   syncWriteControls();
   updateModeBanner();
+  if (globalSearchOpen) renderGlobalSearch($('#globalsearch')?.value || '');
 }
 
 /* ===========================================================================
@@ -2442,10 +2828,17 @@ function bindShell() {
   const filter = $('#data-filter');
   if (filter) filter.addEventListener('input', () => { ts('datasets').filter = filter.value; renderDataTable(); });
 
-  // global search ⌘K (no-op / toast)
-  $('#globalsearch').addEventListener('focus', () => window.toast('命令面板 ⌘K（演示）'));
+  setupGlobalSearch();
   window.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); $('#globalsearch').focus(); }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      const input = $('#globalsearch');
+      if (input) {
+        input.focus();
+        input.select();
+        openGlobalSearch();
+      }
+    }
     if (e.key === 'Escape') { closeRowMenu(); if ($('#backdrop').classList.contains('show')) closeModal(); }
   });
   window.addEventListener('hashchange', () => {

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ValidationError
 
 from .ingest import IngestError, IngestResult, parse_lerobot_root
 from .qc import DatasetNotFound, dataset_qc
@@ -69,6 +70,13 @@ JOB_TRANSITIONS = {
     "cancelled": {"queued"},
     "succeeded": set(),
 }
+
+# Import formats the ingest pipeline can actually parse. The ImportJobCreate
+# schema's `format` Literal advertises more values, but only LeRobot has a real
+# parser (parse_lerobot_root); any other format would otherwise be silently
+# parsed AS LeRobot. The route fails the import job for an unsupported format
+# instead of misparsing it.
+SUPPORTED_IMPORT_FORMATS = {"lerobot"}
 
 
 def _repo() -> JsonRepository:
@@ -205,9 +213,29 @@ def _collection(repo: JsonRepository, name: str) -> list[dict[str, Any]]:
     return repo.read()[name]
 
 
+def _valid_rows(repo: JsonRepository, name: str, model: type[BaseModel]) -> list[BaseModel]:
+    """Read a collection and return only rows that validate against ``model``.
+
+    A persisted row missing required fields (out-of-band corruption) would make
+    FastAPI's ``response_model`` serialization raise a 500 for the whole list,
+    hiding every healthy row. Validating each row here and skipping the malformed
+    ones keeps list reads a clean 200 with the good rows. The malformed rows are
+    left ON DISK (never deleted) so an operator can repair them out of band."""
+    rows: list[BaseModel] = []
+    for row in repo.read()[name]:
+        try:
+            rows.append(model.model_validate(row))
+        except ValidationError:
+            continue
+    return rows
+
+
 def _find(state: dict[str, Any], collection: str, item_id: str) -> dict[str, Any]:
     for item in state[collection]:
-        if item["id"] == item_id:
+        # item.get('id') (not item['id']): an id-less persisted row (out-of-band
+        # corruption) must not raise a KeyError 500 — it simply never matches and
+        # falls through to the clean 404.
+        if item.get("id") == item_id:
             return item
     raise HTTPException(status_code=404, detail=f"{collection} item not found")
 
@@ -278,8 +306,8 @@ def _transition_job(job: dict[str, Any], status: str, message: str | None) -> No
 
 
 @router.get("/datasets", response_model=list[Dataset])
-def list_datasets(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "datasets")
+def list_datasets(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "datasets", Dataset)
 
 
 @router.post("/datasets", response_model=Dataset)
@@ -397,8 +425,8 @@ def _gate_failure_reasons(report: dict[str, Any], failing: list[dict[str, Any]])
 
 
 @router.get("/episodes", response_model=list[Episode])
-def list_episodes(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "episodes")
+def list_episodes(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "episodes", Episode)
 
 
 @router.post("/episodes", response_model=Episode)
@@ -435,8 +463,8 @@ def create_episode(
 
 
 @router.get("/imports", response_model=list[ImportJob])
-def list_imports(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "imports")
+def list_imports(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "imports", ImportJob)
 
 
 def _ensure_dataset(state: dict[str, Any], name: str, ingest: IngestResult) -> dict[str, Any]:
@@ -519,6 +547,18 @@ def create_import(
         _append_audit(state, action="import.create", resource=job.id, detail=req.source_uri, actor=actor)
 
         _transition_job(job_row, "running", "ingest started")
+        # Only LeRobot has a real parser; any other advertised format would be
+        # silently parsed as LeRobot. Fail the job with a clear message (and audit
+        # it) instead of misparsing — mirroring the IngestError failure path so
+        # the unsupported-format attempt stays queryable.
+        if req.format not in SUPPORTED_IMPORT_FORMATS:
+            detail = (
+                f"unsupported import format {req.format!r}: only "
+                f"{', '.join(sorted(SUPPORTED_IMPORT_FORMATS))} is supported"
+            )
+            _transition_job(job_row, "failed", detail)
+            _append_audit(state, action="import.failed", resource=job.id, detail=detail, actor=actor)
+            return ImportJob.model_validate(job_row)
         try:
             ingest = parse_lerobot_root(req.source_uri)
         except IngestError as exc:
@@ -557,8 +597,8 @@ def update_import_status(
 
 
 @router.get("/annotation-tasks", response_model=list[AnnotationTask])
-def list_annotation_tasks(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "annotation_tasks")
+def list_annotation_tasks(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "annotation_tasks", AnnotationTask)
 
 
 @router.post("/annotation-tasks", response_model=AnnotationTask)
@@ -596,8 +636,8 @@ def save_annotation_task(
 
 
 @router.get("/training-jobs", response_model=list[TrainingJob])
-def list_training_jobs(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "training_jobs")
+def list_training_jobs(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "training_jobs", TrainingJob)
 
 
 @router.post("/training-jobs", response_model=TrainingJob)
@@ -634,8 +674,8 @@ def update_training_status(
 
 
 @router.get("/models", response_model=list[ModelVersion])
-def list_models(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "models")
+def list_models(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "models", ModelVersion)
 
 
 @router.post("/models", response_model=ModelVersion)
@@ -676,8 +716,8 @@ def activate_model(
 
 
 @router.get("/simulation-jobs", response_model=list[SimulationJob])
-def list_simulation_jobs(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "simulation_jobs")
+def list_simulation_jobs(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "simulation_jobs", SimulationJob)
 
 
 @router.post("/simulation-jobs", response_model=SimulationJob)
@@ -716,8 +756,8 @@ def update_simulation_status(
 
 
 @router.get("/deployments", response_model=list[Deployment])
-def list_deployments(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "deployments")
+def list_deployments(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "deployments", Deployment)
 
 
 @router.post("/deployments", response_model=Deployment)
@@ -762,8 +802,8 @@ def update_deployment_status(
 
 
 @router.get("/learning-queue", response_model=list[LearningQueueItem])
-def list_learning_queue(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "learning_queue")
+def list_learning_queue(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "learning_queue", LearningQueueItem)
 
 
 @router.post("/learning-queue", response_model=LearningQueueItem)
@@ -779,10 +819,15 @@ def enqueue_learning_item(
         # dataset's episode — never a GLOBAL first-match. An episode_id that exists
         # only in another dataset is still 'not part of' the named dataset (422).
         episode = _require_episode_in_dataset(state, req.dataset_id, req.episode_id)
-        # Persist the RESOLVED canonical dataset_id (like create_episode /
-        # create_simulation_job / create_deployment do for their references) so the
-        # stored item is never a dangling alias, and dedup compares like-for-like.
+        # Persist the RESOLVED canonical dataset_id and episode_id (like
+        # create_episode / create_simulation_job / create_deployment do for their
+        # references) so the stored item is never a dangling alias, and dedup
+        # compares like-for-like. req.episode_id may be the episode's row id (an
+        # alias) rather than its canonical episode_id; resolving it here means an
+        # alias to an already-active episode 409s instead of creating a second
+        # active item for the same physical episode.
         canonical_dataset_id = episode["dataset_id"]
+        canonical_episode_id = episode["episode_id"]
         # Server-side dedup mirroring the SPA's requireNewLearningIdentity
         # contract: reject a duplicate ACTIVE item for the same
         # (dataset_id, episode_id, reason, priority). Keying on the dataset_id too
@@ -791,18 +836,19 @@ def enqueue_learning_item(
         for existing in state["learning_queue"]:
             if (
                 existing.get("dataset_id") == canonical_dataset_id
-                and existing.get("episode_id") == req.episode_id
+                and existing.get("episode_id") == canonical_episode_id
                 and existing.get("reason") == req.reason
                 and existing.get("priority") == req.priority
                 and existing.get("status", "queued") in {"queued", "running", "open"}
             ):
                 raise HTTPException(
                     status_code=409,
-                    detail=f"active learning item already exists for episode: {req.episode_id}",
+                    detail=f"active learning item already exists for episode: {canonical_episode_id}",
                 )
         ts = now_iso()
         payload = req.model_dump(mode="json")
         payload["dataset_id"] = canonical_dataset_id
+        payload["episode_id"] = canonical_episode_id
         item = LearningQueueItem(id=new_id("learn"), created_at=ts, updated_at=ts, **payload)
         state["learning_queue"].append(item.model_dump(mode="json"))
         _append_audit(state, action="learning.enqueue", resource=item.id, detail=req.reason, actor=actor)
@@ -854,8 +900,8 @@ def monitoring_overview(repo: JsonRepository = Depends(_repo)) -> MonitoringOver
 
 
 @router.get("/audit-events", response_model=list[AuditEvent])
-def list_audit_events(repo: JsonRepository = Depends(_repo)) -> list[dict[str, Any]]:
-    return _collection(repo, "audit_events")
+def list_audit_events(repo: JsonRepository = Depends(_repo)) -> list[BaseModel]:
+    return _valid_rows(repo, "audit_events", AuditEvent)
 
 
 @router.post("/audit-events", response_model=AuditEvent)
@@ -876,9 +922,23 @@ def create_audit_event(
     return repo.mutate(_mutate)
 
 
+def _coerce_system_settings(stored: Any) -> SystemSettings:
+    """Repair-on-read: coerce a persisted settings blob to a valid SystemSettings.
+
+    A schema-violating settings blob (out-of-band corruption) would otherwise
+    500 every read AND every PATCH (PATCH validates the stored blob before it can
+    self-heal), leaving it unrepairable via the API. Falling back to
+    SystemSettings() defaults keeps reads/writes a clean 200; the malformed blob
+    is left on disk and is overwritten by the next successful PATCH."""
+    try:
+        return SystemSettings.model_validate(stored)
+    except ValidationError:
+        return SystemSettings()
+
+
 @router.get("/system/settings", response_model=SystemSettings)
-def get_system_settings(repo: JsonRepository = Depends(_repo)) -> dict[str, Any]:
-    return repo.read()["system_settings"]
+def get_system_settings(repo: JsonRepository = Depends(_repo)) -> SystemSettings:
+    return _coerce_system_settings(repo.read()["system_settings"])
 
 
 @router.patch("/system/settings", response_model=SystemSettings)
@@ -891,12 +951,17 @@ def update_system_settings(
     validate the merged result. Omitted fields keep their current persisted
     value (HTTP PATCH semantics) rather than reverting to schema defaults. The
     SystemSettingsPatch model already enforced each field's constraints at the
-    boundary, and the stored settings are already valid, so constructing the
-    merged SystemSettings cannot raise — keeping the response a clean 200."""
+    boundary, and the stored settings are coerced to valid defaults before the
+    merge (repair-on-read), so constructing the merged SystemSettings cannot
+    raise — keeping the response a clean 200."""
     provided = req.model_dump(mode="json", exclude_unset=True)
 
     def _mutate(state: dict[str, Any]) -> SystemSettings:
-        current = SystemSettings.model_validate(state["system_settings"]).model_dump(mode="json")
+        # Coerce the stored settings to valid defaults before merging so a
+        # schema-invalid persisted blob self-heals on PATCH (rather than 500ing
+        # before the merge). The patch's own input was already constraint-checked
+        # at the request boundary, so out-of-range patch values still 422.
+        current = _coerce_system_settings(state["system_settings"]).model_dump(mode="json")
         current.update(provided)
         merged = SystemSettings.model_validate(current)
         state["system_settings"] = merged.model_dump(mode="json")

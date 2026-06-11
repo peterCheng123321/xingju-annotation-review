@@ -81,6 +81,7 @@
   // Backend annotation-task status -> queue display status (the data layer uses
   // open/review/accepted/rework; the viewer renders the four design states).
   const BACKEND_STATUS = { review: 'review', open: 'progress', accepted: 'done', rework: 'rework' };
+  const FILTER_LABELS = { all: '全部', review: '待复核', rework: '返工' };
 
   // Playback + view state (renamed from the ref's `state` to avoid colliding
   // with the data layer's top-level `const state`).
@@ -118,14 +119,71 @@
         const labels = Array.isArray(t.labels) ? t.labels : [];
         const lastLabel = labels.length ? Math.max(...labels.map((l) => Number(l.end_frame) || 0)) : 0;
         const frames = Number(ep && ep.frame_count) || t.label_count && lastLabel || lastLabel || SYN_TOTAL;
-        return { id: String(epId), status: BACKEND_STATUS[t.status] || 'review', frames };
+        return {
+          id: String(epId),
+          status: BACKEND_STATUS[t.status] || 'review',
+          frames,
+          dataset: t.dataset_id || t.dataset_name || 'warehouse-pick-v1',
+          assignee: t.assignee || '未分配',
+        };
       });
     })();
-    const media = mediaEpisodes.map((m) => ({ id: m.id, status: BACKEND_STATUS[m.status] || 'review', frames: m.frames, media: m }));
+    const media = mediaEpisodes.map((m) => ({
+      id: m.id,
+      status: BACKEND_STATUS[m.status] || 'review',
+      frames: m.frames,
+      dataset: m.dataset,
+      assignee: m.robot || 'media',
+      media: m,
+    }));
     return [...media, ...base];
   }
 
   /* --------------------------------- queue --------------------------------- */
+  function queueCounts(queue) {
+    return queue.reduce((acc, q) => {
+      acc.all += 1;
+      acc[q.status] = (acc[q.status] || 0) + 1;
+      return acc;
+    }, { all: 0, review: 0, progress: 0, done: 0, rework: 0 });
+  }
+
+  function queueProgress(q) {
+    if (q.status === 'done') return 100;
+    if (q.status === 'rework') return 34;
+    if (q.status === 'progress') return 56;
+    return 72;
+  }
+
+  function queueDataset(q) {
+    return q.dataset || q.media?.dataset || 'warehouse-pick-v1';
+  }
+
+  function queueAssignee(q) {
+    return q.assignee || q.media?.robot || 'operator-a';
+  }
+
+  function queueDuration(q) {
+    const fps = Number(q.media?.fps || SYN_FPS) || SYN_FPS;
+    const frames = Number(q.frames) || 0;
+    return frames ? `${(frames / fps).toFixed(1)}s` : '—';
+  }
+
+  function renderQueueChrome(queue, visibleCount) {
+    const counts = queueCounts(queue);
+    $$('.q-filter button').forEach((button) => {
+      const key = button.dataset.filter;
+      button.innerHTML = `${esc(FILTER_LABELS[key] || key)} <span>${counts[key] || 0}</span>`;
+    });
+    const summary = $('#q-summary');
+    if (!summary) return;
+    const current = queue.find((q) => q.id === player.sel);
+    const currentText = current ? (current.id.startsWith('episode-') ? current.id.replace('episode-', 'ep·') : current.id) : '未选择';
+    summary.innerHTML = `<div><b>${esc(String(visibleCount))}</b><span>当前视图</span></div>
+      <div><b>${esc(String(counts.review || 0))}</b><span>待复核</span></div>
+      <div><b>${esc(currentText)}</b><span>当前片段</span></div>`;
+  }
+
   function renderQueue() {
     const list = $('#q-list');
     if (!list) return;
@@ -155,6 +213,7 @@
     const count = $('#q-count');
     if (count) count.textContent = String(queue.length);
     const items = queue.filter((q) => (player.filter === 'all' ? true : q.status === player.filter));
+    renderQueueChrome(queue, items.length);
     if (!items.length) {
       list.innerHTML = '<div class="q-empty">队列暂无匹配片段</div>';
       return;
@@ -162,10 +221,14 @@
     list.innerHTML = items.map((q) => {
       const [cls, txt] = statusMap[q.status] || statusMap.review;
       const display = q.id.startsWith('episode-') ? q.id.replace('episode-', 'ep·') : q.id;
-      return `<div class="q-item ${q.id === player.sel ? 'sel' : ''}" data-id="${esc(q.id)}">
-        <div class="q-thumb"><span class="pf">${esc(q.frames)}f</span></div>
-        <div class="q-meta"><div class="id">${esc(display)}</div>
-          <div class="sub"><span class="dot ${cls}"></span>${esc(txt)}</div></div>
+      const pct = queueProgress(q);
+      return `<div class="q-item q-item--${esc(q.status)} ${q.id === player.sel ? 'sel' : ''}" data-id="${esc(q.id)}">
+        <div class="q-thumb"><span class="q-thumb__scan"></span><span class="pf">${esc(q.frames)}f</span></div>
+        <div class="q-meta">
+          <div class="q-row"><div class="id">${esc(display)}</div><span class="q-status ${cls}">${esc(txt)}</span></div>
+          <div class="sub"><span>${esc(queueDataset(q))}</span><span>${esc(queueAssignee(q))}</span><span>${esc(queueDuration(q))}</span></div>
+          <div class="q-progress" aria-label="处理进度"><span style="width:${pct}%"></span></div>
+        </div>
       </div>`;
     }).join('');
     $$('.q-item', list).forEach((el) => el.addEventListener('click', () => {
@@ -703,6 +766,24 @@
     }
   }
 
+  function setQueueCollapsed(collapsed) {
+    const anno = $('#anno');
+    if (!anno) return;
+    anno.classList.toggle('q-collapsed', collapsed);
+
+    const qcol = $('#qcol');
+    if (qcol) {
+      qcol.setAttribute('aria-expanded', String(!collapsed));
+      qcol.setAttribute('aria-label', collapsed ? '展开队列' : '折叠队列');
+      qcol.title = collapsed ? '展开队列' : '折叠队列';
+    }
+
+    const restore = $('#qrestore');
+    if (restore) {
+      restore.setAttribute('aria-expanded', String(!collapsed));
+    }
+  }
+
   /* ------------------------------- bindings -------------------------------- */
   function bind() {
     const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
@@ -748,7 +829,9 @@
     // so both gate advance + toast on runAction's real result (ok === true).
     on('#b-pass', 'click', (e) => { e.stopPropagation(); passAndAdvance(); });
     on('#b-rework', 'click', () => toast('已退回返工', true));
-    on('#qcol', 'click', () => { const a = $('#anno'); if (a) a.classList.toggle('q-collapsed'); });
+    on('#qcol', 'click', () => { const a = $('#anno'); setQueueCollapsed(!a?.classList.contains('q-collapsed')); });
+    on('#qrestore', 'click', () => setQueueCollapsed(false));
+    setQueueCollapsed(Boolean($('#anno')?.classList.contains('q-collapsed')));
     // keyboard — only while the annotation module is active and not in an input
     window.addEventListener('keydown', (e) => {
       const mod = $('#m-annotation');

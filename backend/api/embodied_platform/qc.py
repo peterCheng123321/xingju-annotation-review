@@ -315,6 +315,18 @@ def _matches(item: dict[str, Any], identifier: str, fields: tuple[str, ...]) -> 
     return any(str(item.get(field, "")) == identifier for field in fields)
 
 
+def _task_assignee(task: dict[str, Any]) -> str:
+    """Identity used to decide whether two segment tasks are cross-annotator.
+
+    Coerced to ``str`` so a corrupt non-string assignee on disk never raises
+    (the 'never 500 on corrupt state' read posture). A missing/empty assignee
+    collapses to ``""`` — tasks sharing that sentinel are treated as the SAME
+    (unknown) annotator, so they cannot manufacture a distinct-assignee pair and
+    the agreement gate stays fail-closed.
+    """
+    return str(task.get("assignee", "") or "")
+
+
 def dataset_qc(
     state: dict[str, Any],
     dataset_id: str,
@@ -324,10 +336,13 @@ def dataset_qc(
 
     For each episode in the dataset: coverage (min across that episode's
     trajectory_segment tasks — a single under-covering annotator should fail the
-    bar) and, when >= 2 segment tasks exist, the worst pairwise inter-annotator
-    agreement. Non-segment task types (success_check / safety_event /
-    language_grounding) do not gate trained-ready. The dataset passes only if
-    every episode (with >= 1 segment task) meets both thresholds.
+    bar) and, when >= 2 DISTINCT assignees have segment tasks, the worst pairwise
+    inter-annotator agreement over cross-assignee pairs only (so one annotator
+    double-submitting cannot self-satisfy the bar). With fewer than 2 distinct
+    annotators the agreement component fails closed (no agreement is computed and
+    it does not vacuously pass). Non-segment task types (success_check /
+    safety_event / language_grounding) do not gate trained-ready. The dataset
+    passes only if every episode meets both the coverage and agreement bars.
 
     Robust to corrupt on-disk state: an episode with a non-integer / NaN frame
     count or a label that is not a well-formed dict degrades to a *failing* row
@@ -372,20 +387,31 @@ def dataset_qc(
         else:
             coverage = 0.0
 
-        # Bound the O(tasks^2) pairwise-agreement work: only the first
-        # MAX_QC_TASKS segment tasks enter the pair loop. Coverage above still
-        # spans ALL segment tasks (cheap), so a flood cannot vacuously pass.
+        # Inter-annotator agreement is only meaningful across DISTINCT annotators:
+        # one annotator double-submitting segment tasks must NOT self-satisfy the
+        # bar, so we pair only segment tasks from different assignees and require
+        # >= 2 distinct assignees. Fewer than 2 distinct annotators -> the
+        # agreement component fails closed (agreement_value stays None and is NOT
+        # vacuously cleared below). Bound the O(tasks^2) pairwise work: only the
+        # first MAX_QC_TASKS segment tasks enter the pair loop; coverage above
+        # still spans ALL segment tasks (cheap), so a flood cannot vacuously pass.
+        distinct_assignees = {_task_assignee(task) for task in segment_tasks}
         agreement_value: float | None = None
-        if len(segment_tasks) >= 2:
+        if len(distinct_assignees) >= 2:
             qc_tasks = segment_tasks[:MAX_QC_TASKS]
-            agreement_value = min(
+            cross_assignee_iou = [
                 agreement(qc_tasks[i], qc_tasks[j])
                 for i in range(len(qc_tasks))
                 for j in range(i + 1, len(qc_tasks))
-            )
+                if _task_assignee(qc_tasks[i]) != _task_assignee(qc_tasks[j])
+            ]
+            if cross_assignee_iou:
+                agreement_value = min(cross_assignee_iou)
 
         coverage_pass = coverage >= coverage_threshold
-        agreement_pass = agreement_value is None or agreement_value >= iou_threshold
+        # Fail closed: None (no cross-assignee agreement computed, i.e. < 2 distinct
+        # annotators) must NOT pass — one annotator cannot clear the agreement bar.
+        agreement_pass = agreement_value is not None and agreement_value >= iou_threshold
         episode_pass = bool(segment_tasks) and coverage_pass and agreement_pass
         if not episode_pass:
             overall_pass = False

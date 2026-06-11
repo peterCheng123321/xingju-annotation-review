@@ -177,6 +177,34 @@ def test_oversized_info_json_is_rejected_before_load(tmp_path):
     assert "too large" in str(excinfo.value)
 
 
+def test_existing_file_root_error_message_leaks_no_host_path(tmp_path):
+    """F4: the import is an arbitrary-path existence/type oracle, and the resolved
+    canonical HOST PATH must not leak into the failure message — that message is
+    persisted on the import job and surfaced via the UNAUTHENTICATED GET /imports
+    feed (leaking symlink targets / filesystem layout). A path that resolves to an
+    existing host FILE (not a dataset dir) must raise the single generic
+    _BAD_ROOT_MSG, identical to the not-found and missing-meta cases, with NO trace
+    of the resolved path — so the feed cannot be used as a path oracle.
+
+    Pins the SANITIZED message specifically (the existing 'rejects file as root'
+    test only checks that it raises)."""
+    from api.embodied_platform.ingest import _BAD_ROOT_MSG
+
+    secret = tmp_path / "secret-host-file.txt"
+    secret.write_text("sensitive host contents")
+
+    with pytest.raises(IngestError) as excinfo:
+        parse_lerobot_root(str(secret))
+
+    message = str(excinfo.value)
+    # Exactly the generic message — indistinguishable from not-found / missing-meta.
+    assert message == _BAD_ROOT_MSG
+    # The resolved host path (and its basename) must NOT appear in the message.
+    assert str(secret) not in message
+    assert "secret-host-file" not in message
+    assert str(tmp_path) not in message
+
+
 def test_parquet_only_without_pyarrow_raises_unsupported(tmp_path, monkeypatch):
     root = tmp_path / "ds"
     episodes_dir = root / "meta" / "episodes"

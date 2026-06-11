@@ -35,6 +35,15 @@ DEFAULT_MAX_EPISODES = 100_000
 # above any legitimate info.json.
 MAX_INFO_JSON_BYTES = 1 << 20  # 1 MiB
 
+# Single generic message for every "this path is not a usable dataset root"
+# failure (missing target, non-directory, missing meta/ dir). These messages are
+# persisted on the import job and surfaced via the *unauthenticated* GET /imports
+# feed, so they must not echo the resolved/canonical host path (which leaks
+# symlink targets) and must not distinguish not-found vs is-a-file vs missing-meta
+# (which forms an arbitrary-path existence/type oracle). All three collapse to
+# this one identical string.
+_BAD_ROOT_MSG = "source is not a readable LeRobot dataset root"
+
 
 class IngestError(Exception):
     """Any recoverable failure while parsing a LeRobot dataset root.
@@ -101,18 +110,20 @@ def _resolve_local_root(source_uri: str) -> Path:
         # strict=True raises FileNotFoundError for a missing target; RuntimeError
         # guards against symlink loops; ValueError covers an embedded NUL byte in
         # the path ('embedded null byte'). All become a clean, catchable
-        # IngestError so the import job fails instead of surfacing a 500.
-        raise IngestError(f"dataset root not found: {candidate}") from exc
+        # IngestError so the import job fails instead of surfacing a 500. The
+        # message stays generic (no path, indistinguishable from the is-a-file and
+        # missing-meta cases) so the persisted job can't act as a path oracle.
+        raise IngestError(_BAD_ROOT_MSG) from exc
 
     if not resolved.is_dir():
-        raise IngestError(f"dataset root is not a directory: {resolved}")
+        raise IngestError(_BAD_ROOT_MSG)
     return resolved
 
 
 def _read_info(meta_dir: Path) -> dict:
     info_path = meta_dir / "info.json"
     if not info_path.is_file():
-        raise IngestError(f"missing meta/info.json under {meta_dir.parent}")
+        raise IngestError("missing meta/info.json")
     try:
         size = info_path.stat().st_size
     except OSError as exc:
@@ -187,7 +198,7 @@ def _read_episodes(meta_dir: Path, *, max_episodes: int) -> list[IngestEpisode]:
             "parquet (v3) episode metadata reading is not implemented yet"
         )
 
-    raise IngestError(f"missing meta/episodes.jsonl under {meta_dir.parent}")
+    raise IngestError("missing meta/episodes.jsonl")
 
 
 def _require_pyarrow() -> None:
@@ -237,7 +248,10 @@ def parse_lerobot_root(source_uri: str, *, max_episodes: int = DEFAULT_MAX_EPISO
     root = _resolve_local_root(source_uri)
     meta_dir = root / "meta"
     if not meta_dir.is_dir():
-        raise IngestError(f"missing meta/ directory under {root}")
+        # Same generic message as the missing/non-directory root cases: a present
+        # dir without meta/ must be indistinguishable from an absent one so this
+        # cannot probe arbitrary-path existence/type, and no canonical path leaks.
+        raise IngestError(_BAD_ROOT_MSG)
 
     info = _read_info(meta_dir)
     episodes = _read_episodes(meta_dir, max_episodes=max_episodes)

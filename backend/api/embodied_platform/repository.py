@@ -86,9 +86,22 @@ class JsonRepository:
 
     @contextmanager
     def _file_lock(self, *, shared: bool) -> Iterator[None]:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self.path.with_name(f"{self.path.name}.lock")
-        with lock_path.open("a") as lock_file:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            lock_file = lock_path.open("a")
+        except OSError as exc:
+            # On a read-only/unwritable data root the lock file cannot be
+            # created. Writes (exclusive) must still fail loudly, but shared
+            # reads degrade to a best-effort unlocked read so unauthenticated
+            # GETs don't 500 on an ops misconfig. The in-process RLock still
+            # serializes readers, and no writer can exist on a read-only root.
+            if not shared:
+                raise
+            logger.warning("embodied platform lock unavailable, reading without lock: %s", exc)
+            yield
+            return
+        with lock_file:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
             try:
                 yield
