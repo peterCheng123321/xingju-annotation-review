@@ -37,6 +37,7 @@ function logEvent(kind, text) {
     const now = new Date();
     const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     MOCK.events.unshift({ t, kind, text });
+    if (MOCK.events.length > 200) MOCK.events.length = 200;   // render slices 12; cap the backing array
     drawEvents();
 }
 
@@ -59,6 +60,7 @@ function drawEvents() {
 function drawPipeline() {
     const svg = $('pipeline-diagram');
     const W = svg.clientWidth || 760;
+    if (MOCK.stages.length < 2) return;   // nothing to draw between 0 or 1 nodes
     const y = 46, r = 9, pad = 40;
     const step = (W - pad * 2) / (MOCK.stages.length - 1);
     let html = `<line x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" stroke="var(--ds-line-strong)" stroke-width="4"/>`;
@@ -97,8 +99,7 @@ function inspect(batch, projectLabel) {
     for (const [label, kind, note] of [['分配审核员', 'assign', '已分配下一位空闲审核员'], ['提升优先级', 'risk', '已置顶处理队列']]) {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'console-mode';
-        b.style.borderRight = '0';
+        b.className = 'console-action-btn';
         b.textContent = label;
         b.addEventListener('click', () => logEvent(kind, `${batch.id} ${note}`));
         actions.appendChild(b);
@@ -152,6 +153,7 @@ function drawTables() {
     rt.appendChild(rb);
 }
 
+$('ops-date').textContent = new Date().toISOString().slice(0, 10);
 $('ticker').textContent = ' 今日到期 3 批次 · 待审核 1,248 · 质量通过率 96.8%（目标 95%）';
 drawTree(); drawEvents(); drawPipeline(); drawTables();
 window.addEventListener('resize', drawPipeline);

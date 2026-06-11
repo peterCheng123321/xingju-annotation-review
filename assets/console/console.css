@@ -128,6 +128,17 @@
     box-sizing: border-box;
     border-top: 2px solid var(--ds-accent);
 }
+/* Inspector action buttons — block affordance, unlike the strip-item model */
+.console-action-btn {
+    font-size: 13px;
+    color: var(--ds-ink-soft);
+    background: var(--ds-brand-tint);
+    border: 1px solid var(--ds-line-strong);
+    padding: 5px 12px;
+    margin-right: 8px;
+    cursor: pointer;
+}
+.console-action-btn:hover { color: var(--ds-ink); border-color: var(--ds-ink-faint); }
 .console-status {
     margin-left: auto;
     display: flex;
