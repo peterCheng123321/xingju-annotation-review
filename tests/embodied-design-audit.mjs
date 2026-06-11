@@ -21,7 +21,6 @@ const readme = read('README.md');
 const devScript = read('scripts/dev.sh');
 const indexHtml = read('index.html');
 const opsHtml = read('ops.html');
-const backendMain = read('backend/api/main.py');
 
 assert(html.includes(UNIFIED_LABELER_URL), 'old embodied.html should redirect to the unified hosted labeler');
 assert(html.includes('window.location.replace(target.toString())'), 'old embodied.html should perform an immediate client redirect');
@@ -77,16 +76,9 @@ for (const retiredPath of [
   'tests/sidebar-routing-audit.mjs',
   'tests/console-design-audit.mjs',
   'tests/control-design-audit.mjs',
-  'backend/api/embodied/routes.py',
-  'backend/api/embodied/datasets.py',
-  'backend/tests/embodied/test_embodied.py',
-  'backend/tests/embodied/test_dataset_routes.py',
 ]) {
   assert(!fs.existsSync(path.join(root, retiredPath)), `${retiredPath} should be deleted from the retired standalone repo`);
 }
-assert(!backendMain.includes('from .embodied.routes import router as embodied_router'), 'old backend entrypoint should not import retired embodied API routes');
-assert(!backendMain.includes('app.include_router(embodied_router)'), 'old backend entrypoint should not include retired embodied API routes');
-assert(!backendMain.includes('/embodied-assets'), 'old backend entrypoint should not mount retired demo assets');
-assert(!backendMain.includes('/embodied-cache'), 'old backend entrypoint should not mount retired materialized bundles');
+assert(!fs.existsSync(path.join(root, 'backend')), 'backend/ (orphaned Postgres events stack) should be deleted — unified platform serves /v1/events');
 
 console.log('Embodied migration audit passed');

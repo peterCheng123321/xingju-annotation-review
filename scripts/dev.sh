@@ -4,7 +4,7 @@
 # Usage:  ./scripts/dev.sh
 # Env (optional):
 #   XINGJU_EMBODIED_DATASET_ROOT  recorded LeRobotDataset root (enables "recorded")
-#   XINGJU_EMBODIED_CACHE_ROOT    materializer cache (default backend/data/embodied_cache)
+#   XINGJU_EMBODIED_CACHE_ROOT    materializer cache (optional)
 #   XINGJU_CORS_ORIGINS           comma-split CORS allow-list
 #
 # Ctrl-C stops the unified platform server.
