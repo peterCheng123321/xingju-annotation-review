@@ -1,9 +1,13 @@
-# Xingju — embodied-AI sub-task labeler
+# Xingju — retired embodied-AI labeler shell
 
-A browser labeler for marking sub-task time-segments on recorded
-[LeRobot](https://github.com/huggingface/lerobot) episodes, plus a FastAPI
-backend that reads a recorded dataset, materializes per-episode bundles
-(clip + sprite + proprio), and persists per-annotator segment JSONL.
+This standalone labeler has been merged into the unified Embodied Platform
+Console. Use the hosted labeler at
+<http://127.0.0.1:8099/labeler/?dataset=demo&episode=0>.
+
+The old `index.html`, `ops.html`, and `embodied.html` files are now
+compatibility redirects only. Platform routes go to
+<http://127.0.0.1:8099/app/>; temporal labeler routes preserve dataset and
+episode query parameters, then go to the unified host.
 
 ## Running locally
 
@@ -16,22 +20,25 @@ python3 -m venv backend/.venv
 backend/.venv/bin/pip install -e 'backend[dev]'
 ```
 
-Start both servers (static page on :8000, API on :8001):
+Start the unified platform host:
 
 ```bash
-./scripts/dev.sh
+../embodied-platform-console/scripts/run.sh
 ```
 
-Open the labeler at <http://127.0.0.1:8000/embodied.html>. With no extra config
-it loads the built-in demo episode (`?dataset=demo&episode=0`).
+Open the labeler at
+<http://127.0.0.1:8099/labeler/?dataset=demo&episode=0>. With no extra config it
+loads the built-in demo episode.
+
+Open the unified platform at <http://127.0.0.1:8099/app/>.
 
 To label a recorded dataset, point the backend at its root and (optionally) widen
-CORS, then restart `dev.sh`:
+CORS, then restart the unified platform runner:
 
 ```bash
 export XINGJU_EMBODIED_DATASET_ROOT=/path/to/recorded/lerobot/dataset
 export XINGJU_EMBODIED_CACHE_ROOT=backend/data/embodied_cache   # optional, this is the default
-export XINGJU_CORS_ORIGINS=http://127.0.0.1:8000,http://localhost:8000  # optional
+export XINGJU_CORS_ORIGINS=http://127.0.0.1:8099,http://localhost:8099  # optional
 ```
 
 The recorded dataset then appears in the episode picker as **recorded**; open it
@@ -40,5 +47,6 @@ via `?dataset=recorded&episode=<n>`.
 ### Tests
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests/embodied/ -q
+cd ../embodied-platform-console/backend && python3 -m pytest tests -q
+cd ../embodied-platform-console && node tests/embodied-platform-audit.mjs
 ```
